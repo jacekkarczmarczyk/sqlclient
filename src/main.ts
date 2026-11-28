@@ -305,7 +305,8 @@ const menu = h('div', { class: 'menu' },
     copyItem('🔒 Copy masked - Markdown', () => copyResult('markdown', 'selected', true), 'Ctrl+Shift+C'),
     copyItem('🔒 Copy masked - TSV', () => copyResult('tsv', 'selected', true)),
     copyItem('🔒 Copy masked - CSV', () => copyResult('csv', 'selected', true)),
-    copyItem('🔒 Masking preview and settings…', async () => {
+    h('div', { class: 'sep' }),
+    copyItem('⚙ Masking preview and settings…', async () => {
       const result = currentResult();
       if (result) {
         await openMaskedCopyDialog(result, (index) => {
