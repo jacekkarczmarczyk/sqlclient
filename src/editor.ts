@@ -2,9 +2,9 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { MySQL, sql } from '@codemirror/lang-sql';
 import { bracketMatching, indentOnInput } from '@codemirror/language';
-import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { Decoration, DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, WidgetType } from '@codemirror/view';
+import { Decoration, DecorationSet, drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, WidgetType } from '@codemirror/view';
 import { writeClipboard } from './dom';
 import { formatSql } from './format';
 
@@ -36,6 +36,8 @@ export interface SqlEditor {
   format(): void;
   /** Zastępuje podkreślenia błędów; pierwsze przewija do widoku. */
   showErrorMarks(marks: ErrorMark[]): void;
+  /** Pokazuje wskaźnik wykonywania przy linii z pozycją `position` (początek zapytania); `null` go ukrywa. */
+  showRunning(position: number | null): void;
 }
 
 /** Tyle znaków pierwszej linii długiej wartości widać przed rozwinięciem. */
@@ -160,6 +162,43 @@ export const inlineResultsField = StateField.define<InlineResult[]>({
   )),
 });
 
+class RunningMarker extends GutterMarker {
+  override toDOM(): Node {
+    const spinner = document.createElement('span');
+    spinner.className = 'spinner';
+    return spinner;
+  }
+}
+
+const runningMarker = new RunningMarker();
+const setRunning = StateEffect.define<number | null>();
+
+/** Początek wykonywanego zapytania (przesuwany przy edycji) albo `null`. */
+const runningField = StateField.define<number | null>({
+  create: () => null,
+  update(position, transaction) {
+    let updated = position === null ? null : transaction.changes.mapPos(position);
+    for (const effect of transaction.effects) {
+      if (effect.is(setRunning)) {
+        updated = effect.value !== null && effect.value <= transaction.state.doc.length ? effect.value : null;
+      }
+    }
+    return updated;
+  },
+});
+
+/** Kolumna wskaźnika wykonywania między numerami linii a tekstem; ma stałą szerokość, więc tekst się nie przesuwa. */
+const runningGutter = [
+  runningField,
+  gutter({
+    class: 'cm-running-gutter',
+    markers: (view) => {
+      const position = view.state.field(runningField);
+      return position === null ? RangeSet.empty : RangeSet.of([runningMarker.range(view.state.doc.lineAt(position).from)]);
+    },
+  }),
+];
+
 export function createEditor(parent: HTMLElement, initialText: string, onRun: () => void, onExplain: () => void, onFormat: () => void, onRunInNewTabs: () => void): SqlEditor {
   const language = new Compartment();
   const languageFor = (schema: Record<string, string[]>) => sql({ dialect: MySQL, schema, upperCaseKeywords: true });
@@ -169,6 +208,7 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
       doc: initialText,
       extensions: [
         lineNumbers(),
+        runningGutter,
         highlightActiveLineGutter(),
         highlightActiveLine(),
         history(),
@@ -195,6 +235,9 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
         EditorView.theme({
           '&': { height: '100%' },
           '.cm-scroller': { overflow: 'auto' },
+          '.cm-running-gutter': { width: '18px' },
+          '.cm-running-gutter .cm-gutterElement': { display: 'flex', alignItems: 'center', justifyContent: 'center' },
+          '.cm-running-gutter .spinner': { width: '10px', height: '10px' },
           '.cm-inline-result': {
             color: '#8fd694',
             background: 'rgba(95, 184, 101, 0.08)',
@@ -243,6 +286,7 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
         ? [setErrorMarks.of(marks), EditorView.scrollIntoView(marks[0].from, { y: 'center' })]
         : [setErrorMarks.of(marks)],
     }),
+    showRunning: (position) => view.dispatch({ effects: setRunning.of(position) }),
     format: () => {
       const range = view.state.selection.main;
       const from = range.empty ? 0 : range.from;

@@ -28,7 +28,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - `ResultTab` - jedno wykonane zapytanie: `run`, `cancel`, `loadPage`, `refreshColumnStates`, `release`,
   `rowsForCopy`, `scalar`, `render` [results.ts:ResultTab].
 - `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `replaceInlineResults`,
-  `showErrorMarks`, `format` [editor.ts].
+  `showErrorMarks`, `showRunning`, `format` [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
   `askConfirm`, `askText`, `openContextMenu`, `openDialog` [dom.ts].
@@ -39,6 +39,9 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   zaznaczenia - zapytanie pod kursorem; pierwszy błąd przerywa resztę (`skipped`); Run zastępuje aktywną zakładkę
   wyników (zwalnia jej wynik; kilka zapytań - kilka zakładek w jej miejscu; pozostałe zostają), Ctrl+Shift+Enter
   dopisuje nowe za obecnymi [main.ts:runStatements].
+- Wskaźnik wykonywania (kręciołek) jest tylko w edytorze: w osobnej kolumnie o stałej szerokości między numerami
+  linii a tekstem, przy pierwszej linii wykonywanego zapytania; zakładka i nagłówek wyniku go nie mają
+  [editor.ts:runningGutter; main.ts:runStatements; results.ts].
 - EXPLAIN dotyczy tylko pierwszego zapytania i nie dostaje wyniku skalarnego ani podkreślenia błędu
   [main.ts:runStatements].
 - Podział na zapytania pomija średniki w literałach `'…'`, `"…"`, identyfikatorach `` `…` `` i komentarzach `--`, `#`,

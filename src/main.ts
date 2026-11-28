@@ -413,8 +413,9 @@ async function runStatements(explain: boolean, newTabs = false): Promise<void> {
   for (const [index, result] of added.entries()) {
     tab.activeResult = first + index;
     renderResults();
-    const ok = await result.run();
     const statement = statements[index];
+    tab.editor.showRunning(statement.from);
+    const ok = await result.run();
     const errorRange = !ok && !explain && result.error ? locateSyntaxError(result.error, statement.sql, statement.from) : null;
     if (errorRange) {
       tab.editor.showErrorMarks([{ ...errorRange, message: result.error ?? '' }]);
@@ -428,6 +429,7 @@ async function runStatements(explain: boolean, newTabs = false): Promise<void> {
       break;
     }
   }
+  tab.editor.showRunning(null);
   tab.running = false;
   renderAll();
   void refreshHistory?.();

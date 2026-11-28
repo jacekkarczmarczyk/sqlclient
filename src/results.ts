@@ -122,7 +122,7 @@ export class ResultTab {
   tabIcon(): HTMLElement {
     switch (this.state) {
       case 'running':
-        return h('span', { class: 'spinner' });
+        return h('span', { class: 'muted' }, '▶');
       case 'done':
         return h('span', { class: 'icon-ok' }, '✔');
       case 'error':
@@ -154,7 +154,6 @@ export class ResultTab {
       line.append(h('span', {}, 'Skipped - a previous query failed.'));
     } else if (this.state === 'running') {
       line.append(
-        h('span', { class: 'spinner' }),
         h('span', {}, 'Running: ', h('b', {}, formatDuration(status?.elapsedMs ?? 0))),
         h('span', {}, 'rows fetched: ', h('b', {}, formatNumber(status?.rowsFetched ?? 0))),
         h('span', { class: 'progress indeterminate' }, h('i')),
