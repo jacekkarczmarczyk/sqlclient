@@ -1,5 +1,7 @@
 import { api, ColumnMaskState, errorText, Page, QueryOutcome, QueryStatus, SortKey } from './api';
-import { clear, formatDuration, formatNumber, h } from './dom';
+import { clear, formatDuration, formatNumber, h, selectableBlock } from './dom';
+import { parsePlan, Plan } from './plan';
+import { renderJson, renderPlan } from './planView';
 
 export type TabState = 'waiting' | 'running' | 'done' | 'error' | 'cancelled' | 'skipped';
 
@@ -22,6 +24,11 @@ export class ResultTab {
   sort: SortKey[] = [];
   selected = new Set<number>();
   columnStates: ColumnMaskState[] = [];
+  /** Wynik EXPLAIN/ANALYZE FORMAT=JSON pokazywany jako plan; `null` - zwykły wynik. */
+  plan: 'explain' | 'analyze' | null = null;
+  /** Widok wyniku planu: drzewo kroków albo surowy JSON. */
+  planView: 'plan' | 'json' = 'plan';
+  private parsed: { resultId: string; plan: Plan | null; json: string } | null = null;
   private lastClicked: number | null = null;
   /** Kolumny poprzedniego wyniku pokazywanego (wyciszonego) w trakcie ponownego wykonania; `null` poza nim. */
   private stale: QueryOutcome | null = null;
@@ -197,15 +204,44 @@ export class ResultTab {
     }
   }
 
+  /** Sformatowany JSON wyniku EXPLAIN/ANALYZE do skopiowania; `null` dla zwykłego wyniku. */
+  planJson(): string | null {
+    return this.planResult()?.json ?? null;
+  }
+
+  /** Plan z wyniku EXPLAIN/ANALYZE (jeden wiersz z tekstem JSON); `null`, gdy wynik nie jest planem MariaDB. */
+  private planResult(): { plan: Plan | null; json: string } | null {
+    const resultId = this.resultId;
+    const value = this.page?.rows[0]?.[0];
+    if (!this.plan || this.state !== 'done' || !resultId || typeof value !== 'string') {
+      return null;
+    }
+    if (this.parsed?.resultId !== resultId) {
+      let json = value;
+      try {
+        json = JSON.stringify(JSON.parse(value), null, 2);
+      } catch {
+        // Zostaje tekst z serwera.
+      }
+      this.parsed = { resultId, plan: parsePlan(value, this.plan === 'analyze'), json };
+    }
+    return this.parsed;
+  }
+
   render(container: HTMLElement): void {
     clear(container);
     container.append(this.renderStatus());
+    const planned = this.planResult();
+    if (planned) {
+      container.append(planned.plan && this.planView === 'plan' ? renderPlan(planned.plan) : renderJson(planned.json));
+      return;
+    }
     const outcome = this.stale ?? this.status?.outcome;
     if (this.page && outcome) {
       const table = [this.renderGrid(outcome), this.renderPager()];
       container.append(...(this.stale ? [h('div', { class: 'stale', title: 'Running the query again…' }, ...table)] : table));
     } else if ((this.state === 'error' || this.state === 'cancelled') && this.error) {
-      container.append(h('div', { class: 'result-error' }, this.error));
+      container.append(selectableBlock(h('div', { class: 'result-error' }, this.error)));
     }
   }
 
@@ -227,6 +263,20 @@ export class ResultTab {
         this.runningElapsed,
         this.runningRows,
       );
+    } else if (outcome && this.planResult()) {
+      const planned = this.planResult()!;
+      const tables = planned.plan?.steps.filter((step) => step.table !== null).length ?? 0;
+      const total = planned.plan?.totalMs ?? null;
+      const view = (value: 'plan' | 'json', label: string) => h('button', {
+        class: this.planView === value ? 'active' : '',
+        disabled: value === 'plan' && !planned.plan,
+        onclick: () => { this.planView = value; this.host.changed(this); },
+      }, label);
+      line.append(
+        h('span', { class: 'icon-ok' }, '✔'),
+        h('span', {}, this.plan === 'analyze' ? 'executed · ' : 'estimated plan · ', h('b', {}, String(tables)), tables === 1 ? ' table' : ' tables',
+          total !== null ? ' · ' : '', total !== null ? h('b', {}, formatDuration(Math.round(total))) : null, total !== null ? ' total' : ''),
+        h('span', { class: 'segmented' }, view('plan', 'Plan'), view('json', 'JSON')));
     } else if (outcome) {
       line.append(h('span', { class: 'icon-ok' }, '✔'), h('span', {}, h('b', {}, formatDuration(outcome.executionMs)), ' execution · ', h('b', {}, formatDuration(outcome.fetchMs)), ' fetch'));
       if (outcome.resultId) {

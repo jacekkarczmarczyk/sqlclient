@@ -36,7 +36,10 @@ Hasło jest w `test-db/docker-compose.yml` (dotyczy tylko tej lokalnej bazy).
   Import z pliku opcji klienta mysql: każda grupa `[client…]` z hostem i użytkownikiem daje połączenie nazwane jak
   grupa, domyślnie tylko do odczytu (nazwę, tryb, limit i kolor ustawiasz w aplikacji); plik czyta program.
 - **Tylko do odczytu**: sesja `READ ONLY`, limit czasu zapytania w bazie i sprawdzenie zapytania przed wysłaniem -
-  jedno zapytanie zaczynające się od SELECT, WITH, SHOW, DESCRIBE albo EXPLAIN, bez słów zmieniających dane.
+  jedno zapytanie zaczynające się od SELECT, WITH, SHOW, DESCRIBE albo EXPLAIN, bez słów zmieniających dane
+  (ANALYZE tylko przed takim SELECT/WITH).
+- **EXPLAIN / ANALYZE** (MariaDB): plan jako drzewo kroków z wnioskami; ANALYZE wykonuje zapytanie i pokazuje
+  rzeczywiste wiersze i czas.
 - **Wykonywanie**: zaznaczony fragment albo zapytanie pod kursorem; kilka zapytań w zaznaczeniu wykonuje się po
   kolei, każde z własną zakładką wyniku (błąd przerywa kolejne).
 - **Wyniki**: do 100 000 wierszy w pamięci, stronicowanie, sortowanie po kolumnach (Ctrl - kilka), zaznaczanie

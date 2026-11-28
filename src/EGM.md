@@ -35,9 +35,10 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   `rowsForCopy`, `scalar`, `render` [results.ts:ResultTab].
 - `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `replaceInlineResults`,
   `showErrorMarks`, `showRunning`, `replaceStatementErrors`, `format` [editor.ts].
-- `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts].
+- `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts];
+  `parsePlan`, `Plan`, `PlanStep`, `Finding` [plan.ts]; `renderPlan` [planView.ts].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
-  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `setDialogFocusTarget`, `svgIcon`, `icons` [dom.ts].
+  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `setDialogFocusTarget`, `selectableBlock`, `svgIcon`, `icons` [dom.ts].
 
 ## Invariants
 
@@ -69,6 +70,14 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   anuluje zapytanie (KILL QUERY), a zakładka zostaje z informacją o przerwaniu [main.ts:resultCloseButton].
 - EXPLAIN dotyczy tylko pierwszego zapytania i nie dostaje wyniku skalarnego ani podkreślenia błędu
   [main.ts:runStatements].
+- EXPLAIN to split button: menu EXPLAIN (plan szacowany, Ctrl+Shift+E) / ANALYZE (wykonuje zapytanie); główny
+  przycisk pokazuje i uruchamia ostatni wybór (`localStorage` `sql-client.explainMode`); zapytanie idzie jako
+  `EXPLAIN|ANALYZE FORMAT=JSON …` [main.ts:openExplainMenu, runStatements].
+- Wynik planu (MariaDB JSON z `query_block`) jest drzewem kroków: tabele i operacje (filesort, tabela tymczasowa,
+  podzapytania…), typ dostępu (ALL - czerwony, index - bursztynowy, reszta - zielony), klucz, wiersze (przy ANALYZE
+  szacowane → rzeczywiste, rozjazd ≥ 5× bursztynowy), filtered albo czas, pasek udziału i panel „Findings”;
+  przełącznik Plan / JSON; tekst, który nie jest planem MariaDB, pokazuje się jako JSON
+  [plan.ts:parsePlan; planView.ts:renderPlan; results.ts:planResult].
 - Podział na zapytania pomija średniki w literałach `'…'`, `"…"`, identyfikatorach `` `…` `` i komentarzach `--`, `#`,
   `/* */`; zapytania puste i same komentarze są pomijane [splitter.ts:splitStatements].
 - Wynik skalarny pod zapytaniem tylko dla jednej kolumny i jednego wiersza; NULL jako szare `NULL` kursywą (inaczej
@@ -80,7 +89,9 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Po zamknięciu ostatniego okna dialogowego fokus wraca do edytora aktywnej zakładki; ramka fokusu przycisków tylko
   przy nawigacji klawiaturą (`:focus-visible`) [dom.ts:openDialog; main.ts:start; styles.css:.btn].
 - Interfejs (zakładki, przyciski, paski, nagłówki, menu) nie daje się zaznaczać jak tekst; zaznaczać można edytor,
-  komórki wyników, pola formularzy, `pre`/`code`, SQL w historii i komunikaty błędów [styles.css:body].
+  komórki wyników, pola formularzy, `pre`/`code`, SQL w historii i komunikaty błędów (bez numerów linii edytora
+  i selectów) [styles.css:body]; w JSON-ie planu i treści błędu wyniku Ctrl+A zaznacza tylko ten blok
+  [dom.ts:selectableBlock].
 - Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].
 - Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort].
 - Zamknięcie wszystkich zakładek zostawia nową pustą zakładkę - program działa dalej [main.ts:closeEditorTabs].
@@ -95,7 +106,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Linia statusu wyniku ma stałą wysokość (bez zawijania); treść błędu jest pod nią, w miejscu tabeli
   [results.ts:renderStatus, render; styles.css:.status, .result-error].
 - Menu „Copy” jest w linii statusu wyniku z wierszami (nie w pasku z Run) i kopiuje właśnie ten, pokazany wynik
-  [results.ts:renderStatus; main.ts:host.resultActions, openCopyMenu].
+  [results.ts:renderStatus; main.ts:host.resultActions, openCopyMenu]; przy wyniku EXPLAIN/ANALYZE menu ma na górze
+  „Copy plan (JSON)” - sformatowany JSON planu [results.ts:planJson].
 - Wszystkie menu (zakładek, History, Copy) to jedna funkcja: w miejscu kliknięcia albo pod przyciskiem; pozycja ma
   kolumny ikonka (stała szerokość), treść i skrót klawiszowy (mono, po prawej); `null` - separator
   [dom.ts:openContextMenu, openMenuBelow, ContextMenuItem].
@@ -112,8 +124,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 
 ## Side Effects
 
-- `localStorage`: `sql-client.tabs` (tytuł, połączenie i treść zakładek), `sql-client.pageSize`; błędy pamięci są
-  pomijane [main.ts:STORAGE_KEY, PAGE_SIZE_KEY].
+- `localStorage`: `sql-client.tabs` (tytuł, połączenie i treść zakładek), `sql-client.pageSize`,
+  `sql-client.explainMode`; błędy pamięci są pomijane [main.ts:STORAGE_KEY, PAGE_SIZE_KEY, EXPLAIN_MODE_KEY].
 - `sessionStorage`: `sql-client.installAsked` [dialogs.ts:maybeAskInstall].
 - Schowek: kopiowanie wyników, wartości skalarnych i komendy MCP [dom.ts:writeClipboard].
 - Trwałe zmiany przez backend: `save_settings` (reguły i tryb maskowania, pytanie o instalację, zapisywanie
@@ -123,4 +135,4 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 
 ## Verification
 
-- Run: `pnpm test` (vitest: `splitter`, `format`, `sqlError`, `editor`) i `pnpm build` (type-check i build).
+- Run: `pnpm test` (vitest: `splitter`, `format`, `sqlError`, `editor`, `plan`) i `pnpm build` (type-check i build).

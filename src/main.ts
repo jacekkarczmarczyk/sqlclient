@@ -90,7 +90,7 @@ function saveTabs(): void {
 function addEditorTab(text = '', connectionId?: string, title?: string): void {
   tabCounter++;
   const element = h('div', { style: 'height:100%' });
-  const editor = createEditor(element, text, () => void runStatements(false), () => void runStatements(true), () => formatCurrent(), () => void runStatements(false, true));
+  const editor = createEditor(element, text, () => void runStatements(null), () => void runStatements('explain'), () => formatCurrent(), () => void runStatements(null, true));
   editor.view.dom.addEventListener('keyup', () => saveTabs());
   const tab: EditorTab = {
     title: title ?? `query ${tabCounter}`,
@@ -336,7 +336,13 @@ async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked
 }
 
 function openCopyMenu(anchor: HTMLElement): void {
+  // Wynik EXPLAIN/ANALYZE: dodatkowo cały plan jako sformatowany JSON (bez maskowania - to plan, nie dane).
+  const planJson = currentResult()?.planJson() ?? null;
   openMenuBelow(anchor, [
+    ...(planJson !== null ? [
+      { label: 'Copy plan (JSON)', action: () => void writeClipboard(planJson).then(() => toast('Copied')) },
+      null,
+    ] : []),
     { label: 'Copy selected rows (TSV)', action: () => void copyResult('tsv', 'selected', false) },
     { label: 'Copy page (TSV)', action: () => void copyResult('tsv', 'page', false) },
     null,
@@ -395,8 +401,21 @@ function openRunOnMenu(anchor: HTMLElement): void {
   const tab = currentTab();
   openMenuBelow(anchor, connectionMenuItems((connection) => {
     switchConnection(tab, connection.id);
-    void runStatements(false);
+    void runStatements(null);
   }));
+}
+
+/** Menu strzałki przy EXPLAIN: wybór zostaje zapamiętany i uruchomiony. */
+function openExplainMenu(anchor: HTMLElement): void {
+  const pick = (mode: PlanMode): void => {
+    explainMode = mode;
+    writeStorage(EXPLAIN_MODE_KEY, mode);
+    void runStatements(mode);
+  };
+  openMenuBelow(anchor, [
+    { label: 'EXPLAIN - estimated plan', shortcut: 'Ctrl+Shift+E', action: () => pick('explain') },
+    { label: 'ANALYZE - runs the query, real rows and time', action: () => pick('analyze') },
+  ]);
 }
 
 function renderToolbar(): void {
@@ -413,10 +432,12 @@ function renderToolbar(): void {
     tab?.running
       ? h('button', { class: 'btn danger', style: 'min-width:108px', title: 'Stop the running query (KILL QUERY)', onclick: () => void cancelRunning() }, '■ Cancel')
       : h('span', { class: 'split-btn' },
-        h('button', { class: 'btn primary', style: 'min-width:84px', disabled: !tab?.connectionId, onclick: () => void runStatements(false) }, '▶ Run'),
+        h('button', { class: 'btn primary', style: 'min-width:84px', disabled: !tab?.connectionId, onclick: () => void runStatements(null) }, '▶ Run'),
         h('button', { class: 'btn primary', title: 'Run on another connection', disabled: connections.length === 0, onclick: (event: Event) => openRunOnMenu(event.currentTarget as HTMLElement) }, '▾')),
     h('span', { class: 'kbd' }, 'Ctrl+Enter · selection or the query at the cursor · Ctrl+Shift+Enter · in new result tabs · Ctrl+Shift+F · format'),
-    h('button', { class: 'btn', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(true) }, 'EXPLAIN'),
+    h('span', { class: 'split-btn' },
+      h('button', { class: 'btn', title: explainMode === 'analyze' ? 'ANALYZE runs the query and shows real rows and time' : 'Estimated plan (Ctrl+Shift+E)', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(explainMode) }, explainMode.toUpperCase()),
+      h('button', { class: 'btn', title: 'EXPLAIN or ANALYZE', disabled: tab?.running || !tab?.connectionId, onclick: (event: Event) => openExplainMenu(event.currentTarget as HTMLElement) }, '▾')),
     h('span', { class: 'spacer' }),
     h('span', { class: 'kbd' }, 'Rows per page'),
     sizeSelect);
@@ -465,11 +486,19 @@ function statementLabel(statement: Statement, index: number): string {
   return `${index + 1}: ${compact.length > 32 ? `${compact.slice(0, 32)}…` : compact}`;
 }
 
+/** Plan zapytania: EXPLAIN (szacowany) albo ANALYZE (wykonuje zapytanie, rzeczywiste wiersze i czas). */
+type PlanMode = 'explain' | 'analyze';
+
+const EXPLAIN_MODE_KEY = 'sql-client.explainMode';
+/** Ostatni wybór z menu przycisku EXPLAIN - główny przycisk go pokazuje i uruchamia. */
+let explainMode: PlanMode = readStorage(EXPLAIN_MODE_KEY) === 'analyze' ? 'analyze' : 'explain';
+
 /**
  * Bez `newTabs` wyniki zastępują aktywną zakładkę wyników (kilka zapytań - kilka zakładek w jej miejscu), pozostałe
- * zakładki zostają; z `newTabs` (Ctrl+Shift+Enter) trafiają do nowych zakładek za obecnymi.
+ * zakładki zostają; z `newTabs` (Ctrl+Shift+Enter) trafiają do nowych zakładek za obecnymi. Z `explain` - plan
+ * pierwszego zapytania w formacie JSON (MariaDB), pokazany jako drzewo kroków.
  */
-async function runStatements(explain: boolean, newTabs = false): Promise<void> {
+async function runStatements(explain: PlanMode | null, newTabs = false): Promise<void> {
   const tab = currentTab();
   if (!tab || tab.running) {
     return;
@@ -488,18 +517,22 @@ async function runStatements(explain: boolean, newTabs = false): Promise<void> {
     toast('Nothing to run');
     return;
   }
-  if (explain) {
-    statements = [{ ...statements[0], sql: `EXPLAIN ${statements[0].sql}` }];
-  }
   const replacing = !newTabs && tab.results.length > 0;
   const first = replacing ? tab.activeResult : tab.results.length;
   if (replacing) {
     tab.results[first].release();
   }
-  const added = statements.map((statement, index) => explain
-    ? new ResultTab(`EXPLAIN ${statementLabel(statement, first + index).slice(3)}`, statement.sql, tab.connectionId, null, host)
-    : new ResultTab(statementLabel(statement, first + index), statement.sql, tab.connectionId, statement.to, host));
-  tab.results.splice(first, replacing ? 1 : 0, ...added);
+  if (explain) {
+    const label = `${explain.toUpperCase()} ${statementLabel(statements[0], first)}`;
+    statements = [{ ...statements[0], sql: `${explain.toUpperCase()} FORMAT=JSON ${statements[0].sql.replace(/;\s*$/, '')}` }];
+    const result = new ResultTab(label, statements[0].sql, tab.connectionId, null, host);
+    result.plan = explain;
+    tab.results.splice(first, replacing ? 1 : 0, result);
+  } else {
+    tab.results.splice(first, replacing ? 1 : 0, ...statements.map((statement, index) =>
+      new ResultTab(statementLabel(statement, first + index), statement.sql, tab.connectionId, statement.to, host)));
+  }
+  const added = tab.results.slice(first, first + statements.length);
   tab.activeResult = first;
   tab.running = true;
   if (!explain) {

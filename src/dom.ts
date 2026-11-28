@@ -183,6 +183,25 @@ function openMenuAt(x: number, y: number, items: (ContextMenuItem | null)[]): vo
   });
 }
 
+/**
+ * Blok tekstu do zaznaczania (np. JSON, treść błędu): klik daje mu fokus, a Ctrl+A zaznacza tylko jego treść, nie
+ * całą stronę (numery linii edytora, przyciski, selecty).
+ */
+export function selectableBlock<T extends HTMLElement>(element: T): T {
+  element.tabIndex = 0;
+  element.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyA') {
+      event.preventDefault();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+  });
+  return element;
+}
+
 let restoreFocus: () => void = () => {};
 
 /** Gdzie wraca fokus po zamknięciu ostatniego okna dialogowego (np. do edytora). */

@@ -19,6 +19,8 @@ html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
 /* Interfejs nie daje się zaznaczać jak tekst; zaznaczać można tylko treść: SQL, dane, pola, podglądy i komunikaty błędów. */
 .cm-editor, input, textarea, .grid td:not(.rn), pre, code, table.simple td.sql, .status .error, .dialog .message { user-select: text; }
+.cm-editor .cm-gutters, select { user-select: none; }
+pre.plan-json:focus, .result-error:focus { outline: none; }
 #app { height: 100%; display: flex; flex-direction: column; }
 button, select, input, textarea { font: inherit; }
 
@@ -43,6 +45,44 @@ textarea { font-family: var(--mono); font-size: 12px; resize: vertical; }
 
 .topbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .topbar .app { font-weight: 600; }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+.segmented button { background: transparent; color: var(--muted); border: 0; padding: 2px 10px; font: inherit; cursor: pointer; }
+.segmented button.active { background: #2e436e; color: var(--text); }
+.segmented button:disabled { opacity: .5; cursor: default; }
+.plan { flex: 1; min-height: 0; display: flex; }
+.plan-steps { flex: 1; min-width: 0; overflow: auto; padding: 10px 12px; }
+.plan-row { display: grid; grid-template-columns: minmax(220px, 2.2fr) 120px minmax(110px, 1fr) 130px 90px minmax(160px, 2fr); column-gap: 12px; align-items: center; padding: 6px 8px; border-bottom: 1px solid #333538; white-space: nowrap; }
+.plan-row > span { overflow: hidden; text-overflow: ellipsis; }
+.plan-row.bad { background: rgba(224,85,85,.08); }
+.plan-head { padding: 4px 8px; color: var(--muted); font-size: 11px; font-weight: 600; border-bottom-color: var(--border); }
+.plan-row .n { text-align: right; font-family: var(--mono); }
+.plan-row .mono { font-family: var(--mono); font-size: 12px; }
+.plan-row .num { color: var(--num); }
+.plan-row .warn-text { color: var(--warn); }
+.plan-operation { font-weight: 600; }
+.plan-badge { padding: 1px 7px; border-radius: 3px; font-size: 11px; }
+.plan-badge.bad { background: #5a2020; color: #ffc4c4; }
+.plan-badge.warn { background: #4a3b12; color: #f3cf7a; }
+.plan-badge.good { background: #1f4d2b; color: #b5e8bd; }
+.plan-share { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.plan-bar { flex-shrink: 0; height: 8px; max-width: 60%; border-radius: 2px; }
+.plan-bar.bad { background: var(--danger); }
+.plan-bar.warn { background: var(--warn); }
+.plan-bar.good { background: var(--ok); }
+.plan-findings { width: 320px; flex-shrink: 0; overflow: auto; border-left: 1px solid var(--border); background: var(--panel2); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.plan-findings-title { font-weight: 600; }
+.plan-finding { padding: 8px 10px; border-radius: 6px; display: flex; flex-direction: column; gap: 2px; user-select: text; }
+.plan-finding.bad { background: rgba(224,85,85,.12); }
+.plan-finding.bad b { color: #ffc4c4; }
+.plan-finding.warn { background: rgba(229,165,10,.12); }
+.plan-finding.warn b { color: #f3cf7a; }
+.plan-finding.good { background: rgba(95,184,101,.10); }
+.plan-finding.good b { color: #b5e8bd; }
+pre.plan-json { flex: 1; min-height: 0; margin: 0; padding: 10px 12px; overflow: auto; font: 12px var(--mono); color: var(--text); }
+.json-key { color: #e06c75; }
+.json-string { color: #98c379; }
+.json-number { color: #d19a66; }
+.json-literal { color: #56b6c2; }
 .chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--border); color: var(--text); white-space: nowrap; cursor: default; }
 
 .tabs { display: flex; gap: 2px; padding: 4px 8px 0; background: var(--panel2); border-bottom: 1px solid var(--border); overflow-x: auto; }

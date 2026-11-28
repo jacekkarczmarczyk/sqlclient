@@ -103,7 +103,19 @@ pub fn check_read_only(sql: &str) -> Result<(), String> {
     if scanned.statements.len() > 1 {
         return Err("A read-only connection runs one query at a time.".to_string());
     }
-    let words = &scanned.statements[0];
+    let mut words: &[String] = &scanned.statements[0];
+    // `ANALYZE [FORMAT=JSON] <zapytanie>` (MariaDB) wykonuje zapytanie i zwraca plan z rzeczywistymi wartościami -
+    // dozwolone, gdy samo zapytanie (SELECT albo WITH) przechodzi to sprawdzenie; `ANALYZE TABLE` zmienia statystyki.
+    let analyze = words[0] == "ANALYZE";
+    if analyze {
+        words = &words[1..];
+        if words.first().is_some_and(|word| word == "FORMAT") {
+            words = &words[words.len().min(2)..];
+        }
+        if !words.first().is_some_and(|word| word == "SELECT" || word == "WITH") {
+            return Err("The connection is read-only - ANALYZE is allowed only before SELECT or WITH.".to_string());
+        }
+    }
     let first = words[0].as_str();
     if !scanned.starts_with_parenthesis && !ALLOWED_FIRST_WORDS.contains(&first) {
         return Err(format!(
@@ -199,9 +211,19 @@ mod tests {
     }
 
     #[test]
-    fn rejects_explain_analyze() {
-        assert!(check_read_only("ANALYZE SELECT 1").is_err());
-        assert!(check_read_only("EXPLAIN ANALYZE SELECT 1").is_err());
+    fn allows_analyze_before_a_safe_select() {
+        assert!(check_read_only("ANALYZE SELECT 1").is_ok());
+        assert!(check_read_only("ANALYZE FORMAT=JSON SELECT * FROM customers WHERE id = 1").is_ok());
+        assert!(check_read_only("analyze format = json with x as (select 1) select * from x").is_ok());
+    }
+
+    #[test]
+    fn rejects_analyze_of_anything_else() {
+        assert!(check_read_only("ANALYZE TABLE customers").is_err(), "ANALYZE TABLE changes statistics");
+        assert!(check_read_only("ANALYZE FORMAT=JSON UPDATE t SET a = 1").is_err());
+        assert!(check_read_only("ANALYZE SELECT * FROM t FOR UPDATE").is_err());
+        assert!(check_read_only("ANALYZE FORMAT=JSON").is_err());
+        assert!(check_read_only("EXPLAIN ANALYZE SELECT 1").is_err(), "MySQL EXPLAIN ANALYZE stays blocked");
     }
 
     #[test]

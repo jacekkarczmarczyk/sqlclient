@@ -46,7 +46,9 @@ mostem TCP.
 - Na połączeniu tylko do odczytu zapytanie przechodzi przez `check_read_only`: jedno zapytanie, zaczynające się od
   `SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `DESC`, `EXPLAIN` albo nawiasu; poza `SHOW`/`DESCRIBE`/`DESC` żadne słowo
   (poza literałami, komentarzami i `` `…` ``) nie może należeć do `FORBIDDEN_WORDS` (m.in. `INSERT`, `UPDATE`,
-  `DELETE`, `SET`, `INTO`, `LOCK`, `ANALYZE`); odrzucenie trafia do historii jako `rejected`
+  `DELETE`, `SET`, `INTO`, `LOCK`, `ANALYZE`); wyjątek: `ANALYZE [FORMAT=JSON]` na początku jest dozwolone, gdy
+  zaraz po nim jest `SELECT` albo `WITH`, a reszta przechodzi to samo sprawdzenie (`ANALYZE TABLE` i MySQL-owe
+  `EXPLAIN ANALYZE` są odrzucane); odrzucenie trafia do historii jako `rejected`
   [sql_guard.rs:check_read_only; engine.rs:start_query].
 - Zapytanie ze źródła MCP (`Source::Claude`) na połączeniu z `mcp_enabled = false` jest odrzucane
   [engine.rs:start_query]; `describe_schema` sprawdza to samo [bridge.rs:handle_tool].
