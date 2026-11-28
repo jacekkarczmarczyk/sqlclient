@@ -280,7 +280,8 @@ export async function openMaskedCopyDialog(tab: ResultTab, toggleColumnRule: (in
   const scopeSelect = h('select', { onchange: (event: Event) => { scope = (event.target as HTMLSelectElement).value as typeof scope; void refresh(); } },
     h('option', { value: 'page', selected: scope === 'page' }, 'current page'),
     h('option', { value: 'selected', selected: scope === 'selected', disabled: tab.selected.size === 0 }, `selected rows (${tab.selected.size})`),
-    h('option', { value: 'all' }, `whole result (${outcome.storedRows})`));
+    // Tabela z panelu ma w pamięci tylko bieżącą stronę - „whole result” skopiowałby to samo co „current page”.
+    tab.table === null ? h('option', { value: 'all' }, `whole result (${outcome.storedRows})`) : null);
   const modeSelect = h('select', { onchange: async (event: Event) => {
     settings = { ...settings, maskMode: (event.target as HTMLSelectElement).value as MaskMode };
     await api.saveSettings(settings);
