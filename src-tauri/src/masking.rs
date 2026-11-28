@@ -239,6 +239,8 @@ impl MaskPlan {
         match self.decide(row, column) {
             Decision::Mask => Some(mask_value(&text, mode)),
             Decision::Show { explicit: true } => Some(text),
+            // MCP: kolumna-kandydat (wartości wyglądają na wrażliwe, brak reguły) w całości, inaczej tylko wolny tekst.
+            Decision::Show { explicit: false } if strict && self.candidates[column].is_some() => Some(mask_value(&text, mode)),
             Decision::Show { explicit: false } => match cell {
                 Cell::Text(value) if strict && !is_safe_for_mcp(value) => Some(mask_value(value, mode)),
                 _ => Some(text),
@@ -364,6 +366,22 @@ mod tests {
         assert_eq!(plan.column_state(0).state, "shown");
         assert_eq!(plan.column_state(1).state, "candidate", "E-mail values make the column a candidate");
         assert!(plan.column_state(1).reason.contains("e-mail"));
+    }
+
+    #[test]
+    fn mcp_masks_whole_candidate_columns_until_a_show_rule() {
+        let columns = vec![column("t", "contact"), column("t", "note")];
+        let rows = vec![
+            vec![Cell::Text("jan@example.pl".into()), Cell::Text("ORDER_PAID".into())],
+            vec![Cell::Text("12345".into()), Cell::Text("2026-11-28".into())],
+        ];
+        let plan = MaskPlan::new(&columns, &rows, &[]);
+        assert_eq!(plan.cell_text(&rows[1], 0, MaskMode::Prefix3, true), Some("123***".into()), "A number in a candidate column is masked for MCP");
+        assert_eq!(plan.cell_text(&rows[1], 0, MaskMode::Prefix3, false), Some("12345".into()), "Copy in the app is not affected");
+        assert_eq!(plan.cell_text(&rows[1], 1, MaskMode::Prefix3, true), Some("2026-11-28".into()), "Other columns keep the usual MCP rules");
+
+        let shown = MaskPlan::new(&columns, &rows, &[rule("t", "contact", None, RuleAction::Show)]);
+        assert_eq!(shown.cell_text(&rows[0], 0, MaskMode::Prefix3, true), Some("jan@example.pl".into()), "A show rule unlocks the column for MCP");
     }
 
     #[test]

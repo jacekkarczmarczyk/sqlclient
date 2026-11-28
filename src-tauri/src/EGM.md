@@ -87,7 +87,8 @@ mostem TCP.
   w pierwszych 500 wierszach wyglądają na dane wrażliwe (`sensitive_value_kind`: e-mail, IPv4, PESEL/NIP), ma stan
   `candidate`, ale nie jest maskowana [masking.rs:MaskPlan, glob_matches].
 - Tryb MCP (`strict`): dodatkowo maskowany jest każdy tekst jawny tylko domyślnie, który nie jest UUID-em, datą,
-  wartością enuma ani liczbą; kolumna jawna wprost z reguły `Show` zostaje jawna [masking.rs:cell_text].
+  wartością enuma ani liczbą, a kolumna-kandydat (bez reguły, wartości wyglądają na wrażliwe) w całości; kolumna
+  jawna wprost z reguły `Show` zostaje jawna [masking.rs:cell_text].
 - Reguły maskowania definiuje wyłącznie użytkownik (`settings.json`, pole `maskRules`); w kodzie nie ma maskowania
   bez reguły. Reguły domyślne (`default_rules`: `*` w każdej tabeli, kolumny `*mail*`, `*password*`, `*token*`…
   oraz nazwy `name`, `nip`, `username`, `login`…) dostaje nowa instalacja (brak `settings.json`) i proponuje komenda
