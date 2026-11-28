@@ -1,5 +1,5 @@
 import { api, ColumnMaskState, errorText, Page, QueryOutcome, QueryStatus, SortKey } from './api';
-import { clear, formatDuration, formatNumber, h, selectableBlock, svgIcon } from './dom';
+import { clear, formatDuration, formatNumber, h, selectableBlock, svgIcon, toast } from './dom';
 import { parsePlan, Plan } from './plan';
 import { renderJson, renderPlan } from './planView';
 
@@ -30,6 +30,11 @@ export class ResultTab {
   sort: SortKey[] = [];
   selected = new Set<number>();
   columnStates: ColumnMaskState[] = [];
+  /** Tabela otwarta z panelu schematu - stronicowanie po stronie serwera; `null` - zwykłe zapytanie. */
+  table: string | null = null;
+  /** Czy liczba wierszy tabeli jest dokładna (po COUNT(*)), a nie szacowana. */
+  private rowsExact = true;
+  private counting = false;
   /** Wynik EXPLAIN/ANALYZE FORMAT=JSON pokazywany jako plan; `null` - zwykły wynik. */
   plan: 'explain' | 'analyze' | null = null;
   /** Widok wyniku planu: drzewo kroków albo surowy JSON. */
@@ -96,25 +101,21 @@ export class ResultTab {
     this.state = 'running';
     this.host.changed(this);
     try {
-      const queryId = await api.startQuery(this.connectionId, this.sql);
-      while (true) {
-        this.status = await api.queryStatus(queryId);
-        if (this.status.state !== 'running') {
-          break;
-        }
-        this.updateRunningStatus();
-        await new Promise((resolve) => setTimeout(resolve, 200));
+      if (this.table !== null) {
+        await this.openTable(this.table);
+      } else {
+        await this.runQuery();
       }
-      this.state = this.status.state;
-      this.error = this.status.error;
-      const outcome = this.status.outcome;
+      // `status` ustawiają metody wyżej - TypeScript tego nie widzi po `this.status = null`.
+      const outcome = (this.status as QueryStatus | null)?.outcome;
       if (outcome?.resultId) {
         // Sortowanie zostaje z poprzedniego wykonania, o ile nowy wynik ma te kolumny.
         if (this.sort.some((key) => key.column >= outcome.columns.length)) {
           this.sort = [];
         }
-        this.columnStates = await api.columnStates(outcome.resultId);
+        // Najpierw strona: dla tabeli z serwera stan maskowania liczy się z wierszy bieżącej strony.
         const page = await api.getPage(outcome.resultId, 0, this.host.pageSize(), this.sort);
+        this.columnStates = await api.columnStates(outcome.resultId);
         // Nowa strona i koniec wyciszenia razem - render nie miesza kolumn starego wyniku z wierszami nowego.
         this.page = page;
         this.pageIndex = page.page;
@@ -132,7 +133,107 @@ export class ResultTab {
       void api.releaseResult(previousResultId);
     }
     this.host.changed(this);
-    return this.state === 'done';
+    return (this.state as TabState) === 'done';
+  }
+
+  /** Zwykłe zapytanie: start w tle i odpytywanie o stan co 200 ms do końca. */
+  private async runQuery(): Promise<void> {
+    const queryId = await api.startQuery(this.connectionId, this.sql);
+    let status: QueryStatus;
+    while (true) {
+      status = await api.queryStatus(queryId);
+      this.status = status;
+      if (status.state !== 'running') {
+        break;
+      }
+      this.updateRunningStatus();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    this.state = status.state;
+    this.error = status.error;
+  }
+
+  /**
+   * Tabela ze stronicowaniem po stronie serwera (panel schematu): kolumny i szacowana liczba wierszy, bez pobierania
+   * danych - strony przychodzą z bazy przy każdym `getPage`. Stan jak po zwykłym zapytaniu, żeby reszta widoku działała.
+   */
+  private async openTable(table: string): Promise<void> {
+    const opened = await api.openTable(this.connectionId, table);
+    this.rowsExact = opened.exact;
+    this.status = {
+      queryId: '',
+      connectionName: opened.connectionName,
+      state: 'done',
+      elapsedMs: opened.executionMs,
+      rowsFetched: 0,
+      outcome: {
+        queryId: '',
+        resultId: opened.resultId,
+        columns: opened.columns,
+        totalRows: opened.rows ?? 0,
+        storedRows: opened.rows ?? 0,
+        truncated: false,
+        affectedRows: 0,
+        executionMs: opened.executionMs,
+        fetchMs: 0,
+      },
+      error: null,
+    };
+    this.state = 'done';
+  }
+
+  /** Dokładna liczba wierszy tabeli (COUNT(*)) w miejsce szacunku; w trakcie - kręciołek. */
+  private async countRows(): Promise<void> {
+    const outcome = this.status?.outcome;
+    if (!outcome?.resultId || this.counting) {
+      return;
+    }
+    this.counting = true;
+    this.host.changed(this);
+    try {
+      const count = await api.countTableRows(outcome.resultId);
+      outcome.totalRows = count;
+      outcome.storedRows = count;
+      this.rowsExact = true;
+      await this.loadPage();
+    } catch (error) {
+      toast(`Cannot count the rows: ${errorText(error)}`);
+    } finally {
+      this.counting = false;
+      this.host.changed(this);
+    }
+  }
+
+  /** Ostatnia strona; dla tabeli z szacowaną liczbą wierszy najpierw dokładne liczenie (szacunek bywa mocno zaniżony). */
+  private async goToLastPage(): Promise<void> {
+    if (this.table !== null && !this.rowsExact) {
+      await this.countRows();
+    }
+    const pages = this.page?.pages ?? 1;
+    this.pageIndex = Math.max(0, pages - 1);
+    this.scroll.top = 0;
+    await this.loadPageOrToast();
+  }
+
+  /** Strona z komunikatem o błędzie (np. przekroczony limit czasu przy dalekiej stronie dużej tabeli). */
+  private async loadPageOrToast(): Promise<void> {
+    try {
+      await this.loadPage();
+    } catch (error) {
+      toast(`Cannot load the page: ${errorText(error)}`);
+    }
+  }
+
+  /** Liczba wierszy w linii statusu; dla tabeli ze szacunkiem - przycisk liczący dokładnie. */
+  private rowsLabel(total: number): HTMLElement {
+    const text = `${formatNumber(total)} ${total === 1 ? 'row' : 'rows'}`;
+    if (this.table === null || this.rowsExact) {
+      return h('span', {}, h('b', {}, formatNumber(total)), total === 1 ? ' row' : ' rows');
+    }
+    if (this.counting) {
+      return h('span', { class: 'rows-counting' }, h('span', { class: 'spinner' }), ` counting… (~${text})`);
+    }
+    return h('button', { class: 'rows-approx', title: 'Estimate from table statistics - click to count exactly (COUNT(*))', onclick: () => void this.countRows() }, `~${text}`, h('span', { class: 'muted' }, ' approx'));
   }
 
   /**
@@ -297,7 +398,7 @@ export class ResultTab {
     } else if (outcome) {
       line.append(h('span', { class: 'icon-ok' }, '✔'), h('span', {}, h('b', {}, formatDuration(outcome.executionMs)), ' execution · ', h('b', {}, formatDuration(outcome.fetchMs)), ' fetch'));
       if (outcome.resultId) {
-        line.append(h('span', {}, h('b', {}, formatNumber(outcome.totalRows)), outcome.totalRows === 1 ? ' row' : ' rows'));
+        line.append(this.rowsLabel(outcome.totalRows));
         if (outcome.truncated) {
           line.append(h('span', { class: 'error' }, `only the first ${formatNumber(outcome.storedRows)} kept in memory - narrow the query`));
         }
@@ -382,7 +483,7 @@ export class ResultTab {
     const go = (index: number) => {
       this.pageIndex = Math.max(0, Math.min(index, page.pages - 1));
       this.scroll.top = 0;
-      void this.loadPage();
+      void this.loadPageOrToast();
     };
     const input: HTMLInputElement = h('input', { type: 'number', value: page.page + 1, min: 1, max: page.pages, style: 'width:64px', onchange: (): void => go(Number(input.value) - 1) });
     return h('div', { class: 'pager' },
@@ -390,7 +491,7 @@ export class ResultTab {
       h('button', { class: 'btn', onclick: () => go(page.page - 1), disabled: page.page === 0 }, '◀ Previous'),
       h('span', {}, 'page ', input, ` of ${page.pages}`),
       h('button', { class: 'btn', onclick: () => go(page.page + 1), disabled: page.page + 1 >= page.pages }, 'Next ▶'),
-      h('button', { class: 'btn', onclick: () => go(page.pages - 1), disabled: page.page + 1 >= page.pages }, '⏭'),
+      h('button', { class: 'btn', title: this.table !== null && !this.rowsExact ? 'Last page (counts the rows exactly first)' : 'Last page', onclick: () => void this.goToLastPage(), disabled: page.page + 1 >= page.pages && (this.table === null || this.rowsExact) }, '⏭'),
       h('span', { class: 'spacer' }),
       h('span', { class: 'kbd' }, 'Click a header to sort (Ctrl - multiple columns) · click a row to select (Ctrl, Shift)'));
   }
@@ -408,7 +509,7 @@ export class ResultTab {
     }
     this.pageIndex = 0;
     this.scroll.top = 0;
-    await this.loadPage();
+    await this.loadPageOrToast();
   }
 
   private select(rowIndex: number, toggle: boolean, range: boolean): void {

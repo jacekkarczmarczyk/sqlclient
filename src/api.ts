@@ -109,6 +109,16 @@ export interface McpInfo {
 
 export type CopyFormat = 'markdown' | 'tsv' | 'csv';
 
+/** Tabela otwarta ze stronicowaniem po stronie serwera (`open_table`); `rows` - szacunek, chyba że `exact`. */
+export interface TableOpened {
+  resultId: string;
+  connectionName: string;
+  columns: ColumnInfo[];
+  rows: number | null;
+  exact: boolean;
+  executionMs: number;
+}
+
 export interface SchemaTables {
   tables: { name: string; estimatedRows: number | null }[];
 }
@@ -140,6 +150,8 @@ export const api = {
   history: () => invoke<HistoryEntry[]>('history'),
   clearHistory: (user: boolean, claude: boolean) => invoke<void>('clear_history', { user, claude }),
   schemaCompletion: (connectionId: string) => invoke<Record<string, string[]>>('schema_completion', { connectionId }),
+  openTable: (connectionId: string, table: string) => invoke<TableOpened>('open_table', { connectionId, table }),
+  countTableRows: (resultId: string) => invoke<number>('count_table_rows', { resultId }),
   schemaTables: (connectionId: string) => invoke<SchemaTables>('describe_schema', { connectionId, table: null }),
   describeTable: (connectionId: string, table: string) => invoke<TableDescription>('describe_schema', { connectionId, table }),
   installStatus: () => invoke<InstallStatus>('install_status'),

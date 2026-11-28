@@ -1,7 +1,7 @@
 //! Komendy wywoływane przez interfejs aplikacji.
 
 use crate::config::{self, Connection, Settings};
-use crate::engine::{format_rows, Engine, HistoryEntry, Page, QueryStatus, SortKey, Source};
+use crate::engine::{format_rows, Engine, HistoryEntry, Page, QueryStatus, SortKey, Source, TableOpened};
 use crate::install::{self, InstallStatus};
 use crate::masking::ColumnMaskState;
 use serde::{Deserialize, Serialize};
@@ -109,9 +109,26 @@ pub async fn cancel_query(engine: EngineState<'_>, query_id: String) -> Result<(
     engine.cancel(&query_id).await
 }
 
+/// Strona wyniku: z pamięci, a dla tabeli otwartej przez `open_table` - z bazy (stronicowanie po stronie serwera).
 #[tauri::command]
-pub fn get_page(engine: EngineState<'_>, result_id: String, page: usize, page_size: usize, sort: Vec<SortKey>) -> Result<Page, String> {
-    engine.page(&result_id, page, page_size, &sort)
+pub async fn get_page(engine: EngineState<'_>, result_id: String, page: usize, page_size: usize, sort: Vec<SortKey>) -> Result<Page, String> {
+    if engine.is_table_result(&result_id) {
+        engine.table_page(&result_id, page, page_size, &sort).await
+    } else {
+        engine.page(&result_id, page, page_size, &sort)
+    }
+}
+
+/// Otwiera tabelę ze stronicowaniem po stronie serwera (panel schematu): kolumny i szacowana liczba wierszy.
+#[tauri::command]
+pub async fn open_table(engine: EngineState<'_>, connection_id: String, table: String) -> Result<TableOpened, String> {
+    engine.open_table(&connection_id, &table).await
+}
+
+/// Dokładna liczba wierszy tabeli otwartej przez `open_table` (`COUNT(*)`).
+#[tauri::command]
+pub async fn count_table_rows(engine: EngineState<'_>, result_id: String) -> Result<u64, String> {
+    engine.count_table_rows(&result_id).await
 }
 
 #[tauri::command]

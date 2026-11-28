@@ -281,7 +281,7 @@ async function openHistoryMenu(anchor: HTMLElement): Promise<void> {
   ]);
 }
 
-const schemaPanel = createSchemaPanel((table) => void runInNewResultTab(`SELECT * FROM \`${table.replace(/`/g, '``')}\``, `${table}: SELECT *`));
+const schemaPanel = createSchemaPanel((table) => void runInNewResultTab(`SELECT * FROM \`${table.replace(/`/g, '``')}\``, table, table));
 let schemaVisible = readStorage(SCHEMA_PANEL_KEY) !== '0';
 
 function toggleSchemaPanel(): void {
@@ -475,7 +475,7 @@ function renderResultTabs(): void {
       ondblclick: () => void renameResultTab(index),
       oncontextmenu: (event: MouseEvent) => openTabsMenu(event, index, tab.results.length, () => void renameResultTab(index), closeResultTabs, tab.running),
       ...middleClickClose(() => { if (!tab.running) closeResultTabs([index]); }),
-    }, result.tabIcon(), result.label, resultCloseButton(tab, result, index)));
+    }, result.tabIcon(), result.table !== null ? h('span', { class: 'tab-table-icon' }, icons.table()) : null, result.label, resultCloseButton(tab, result, index)));
   });
 }
 
@@ -605,9 +605,10 @@ async function rerunResult(result: ResultTab): Promise<void> {
 
 /**
  * Zapytanie spoza edytora (np. dwuklik na tabeli w panelu schematu) w nowej zakładce wyników bieżącej zakładki, na jej
- * połączeniu; tekst w edytorze się nie zmienia, wyniku skalarnego w edytorze nie ma.
+ * połączeniu; tekst w edytorze się nie zmienia, wyniku skalarnego w edytorze nie ma. Z `table` - tabela ze
+ * stronicowaniem po stronie serwera (strony i sortowanie z bazy, szacowana liczba wierszy).
  */
-async function runInNewResultTab(sql: string, label: string): Promise<void> {
+async function runInNewResultTab(sql: string, label: string, table: string | null = null): Promise<void> {
   const tab = currentTab();
   if (!tab || tab.running) {
     return;
@@ -617,6 +618,7 @@ async function runInNewResultTab(sql: string, label: string): Promise<void> {
     return;
   }
   const result = new ResultTab(label, sql, tab.connectionId, null, host);
+  result.table = table;
   tab.results.push(result);
   tab.activeResult = tab.results.length - 1;
   tab.running = true;

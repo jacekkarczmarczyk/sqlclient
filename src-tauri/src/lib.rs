@@ -35,6 +35,8 @@ pub fn run() {
             commands::query_status,
             commands::cancel_query,
             commands::get_page,
+            commands::open_table,
+            commands::count_table_rows,
             commands::release_result,
             commands::column_states,
             commands::copy_text,

@@ -109,6 +109,77 @@ struct StoredResult {
     sort: Vec<(usize, bool)>,
 }
 
+/// Tabela otwarta ze stronicowaniem po stronie serwera: w pamięci tylko bieżąca strona (do kopiowania i maskowania).
+struct TableResult {
+    connection_id: String,
+    table: String,
+    columns: Vec<ColumnInfo>,
+    /// Kolumny klucza głównego (puste - brak): stała kolejność stron i stronicowanie od końca.
+    primary_key: Vec<String>,
+    /// Szacunek z `information_schema.TABLES.TABLE_ROWS`, potem - po `count_table_rows` - dokładna liczba.
+    rows: Option<u64>,
+    exact: bool,
+    page_offset: usize,
+    page_rows: Vec<Vec<Cell>>,
+}
+
+/// Odpowiedź na otwarcie tabeli: identyfikator wyniku, kolumny i liczba wierszy (szacowana albo dokładna).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableOpened {
+    pub result_id: String,
+    pub connection_name: String,
+    pub columns: Vec<ColumnInfo>,
+    pub rows: Option<u64>,
+    pub exact: bool,
+    pub execution_ms: u64,
+}
+
+/// Identyfikator w odwrotnych apostrofach (`a``b` dla nazwy z apostrofem).
+fn quote_identifier(name: &str) -> String {
+    format!("`{}`", name.replace('`', "``"))
+}
+
+/// Kolejność stron tabeli: klucze sortowania (spoza kolumn pomijane), potem kolumny klucza głównego, których w nich nie
+/// ma (stała kolejność przy remisach i bez sortowania); pary (kolumna, malejąco).
+fn table_order(columns: &[ColumnInfo], sort: &[SortKey], primary_key: &[String]) -> Vec<(String, bool)> {
+    let mut order: Vec<(String, bool)> = sort.iter().filter_map(|key| columns.get(key.column).map(|column| (column.name.clone(), key.descending))).collect();
+    for name in primary_key {
+        if !order.iter().any(|(column, _)| column == name) {
+            order.push((name.clone(), false));
+        }
+    }
+    order
+}
+
+/// `SELECT * FROM tabela [ORDER BY …] LIMIT … OFFSET …`; z `reversed` - każdy kierunek sortowania odwrócony
+/// (strona liczona od końca tabeli).
+fn table_page_sql(table: &str, order: &[(String, bool)], reversed: bool, limit: usize, offset: usize) -> String {
+    let order_by = if order.is_empty() {
+        String::new()
+    } else {
+        let keys: Vec<String> = order
+            .iter()
+            .map(|(column, descending)| format!("{}{}", quote_identifier(column), if *descending != reversed { " DESC" } else { "" }))
+            .collect();
+        format!(" ORDER BY {}", keys.join(", "))
+    };
+    format!("SELECT * FROM {}{order_by} LIMIT {limit} OFFSET {offset}", quote_identifier(table))
+}
+
+/// Jak pobrać stronę: od początku (`OFFSET` = przesunięcie strony) albo - w drugiej połowie tabeli o znanej dokładnie
+/// liczbie wierszy i ustalonej kolejności - od końca, z odwróconym sortowaniem i małym `OFFSET`, bo duży `OFFSET`
+/// wymaga przeczytania wszystkich wcześniejszych wierszy. Zwraca (od końca?, LIMIT, OFFSET).
+fn table_page_plan(total: Option<usize>, ordered: bool, page_size: usize, offset: usize) -> (bool, usize, usize) {
+    match total {
+        Some(total) if ordered && offset * 2 > total => {
+            let length = page_size.min(total.saturating_sub(offset));
+            (true, length, total.saturating_sub(offset + length))
+        }
+        _ => (false, page_size, offset),
+    }
+}
+
 struct RunningQuery {
     connection_name: String,
     connection_id: String,
@@ -125,6 +196,7 @@ struct RunningQuery {
 pub struct Engine {
     pools: Mutex<HashMap<String, Pool>>,
     results: Mutex<HashMap<String, StoredResult>>,
+    tables: Mutex<HashMap<String, TableResult>>,
     running: Mutex<HashMap<String, RunningQuery>>,
     history: Mutex<Vec<HistoryEntry>>,
 }
@@ -564,10 +636,144 @@ impl Engine {
 
     pub fn release(&self, result_id: &str) {
         self.results.lock().unwrap().remove(result_id);
+        self.tables.lock().unwrap().remove(result_id);
+    }
+
+    pub fn is_table_result(&self, result_id: &str) -> bool {
+        self.tables.lock().unwrap().contains_key(result_id)
+    }
+
+    /// Otwiera tabelę ze stronicowaniem po stronie serwera: kolumny (`LIMIT 0`) i szacowana liczba wierszy, bez
+    /// pobierania danych; strony daje `table_page`. Zapytanie trafia do historii jak zwykłe zapytanie użytkownika.
+    pub async fn open_table(&self, connection_id: &str, table: &str) -> Result<TableOpened, String> {
+        let connection = self.connection(connection_id)?;
+        let sql = format!("SELECT * FROM {}", quote_identifier(table));
+        if connection.read_only {
+            sql_guard::check_read_only(&sql)?;
+        }
+        let started = Instant::now();
+        let result: Result<(Vec<ColumnInfo>, Option<u64>, Vec<String>), String> = async {
+            let mut conn = self.prepared_connection(&connection).await?;
+            let probe = conn.query_iter(format!("{sql} LIMIT 0")).await.map_err(|error| error.to_string())?;
+            let columns: Vec<ColumnInfo> = probe.columns().map(|columns| columns.iter().map(column_info).collect()).unwrap_or_default();
+            probe.drop_result().await.map_err(|error| error.to_string())?;
+            let estimate: Option<Option<u64>> = conn
+                .exec_first("SELECT TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", (table,))
+                .await
+                .map_err(|error| error.to_string())?;
+            let primary_key: Vec<String> = conn
+                .exec(
+                    "SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = 'PRIMARY' ORDER BY ORDINAL_POSITION",
+                    (table,),
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok((columns, estimate.flatten(), primary_key))
+        }
+        .await;
+        let execution_ms = started.elapsed().as_millis() as u64;
+        self.add_history(HistoryEntry {
+            time_ms: now_ms(),
+            source: Source::User,
+            connection_name: connection.name.clone(),
+            sql: sql.clone(),
+            duration_ms: Some(execution_ms),
+            rows: result.as_ref().ok().and_then(|(_, rows, _)| *rows),
+            status: if result.is_ok() { "ok" } else { "error" }.to_string(),
+            message: result.as_ref().err().cloned(),
+        });
+        let (columns, rows, primary_key) = result?;
+        let result_id = uuid::Uuid::new_v4().to_string();
+        self.tables.lock().unwrap().insert(
+            result_id.clone(),
+            TableResult {
+                connection_id: connection.id.clone(),
+                table: table.to_string(),
+                columns: columns.clone(),
+                primary_key,
+                rows,
+                exact: false,
+                page_offset: 0,
+                page_rows: Vec::new(),
+            },
+        );
+        Ok(TableOpened { result_id, connection_name: connection.name, columns, rows, exact: false, execution_ms })
+    }
+
+    /// Strona tabeli otwartej przez `open_table`: `LIMIT/OFFSET` (i `ORDER BY` sortowania z kluczem głównym na końcu)
+    /// w bazie; w drugiej połowie tabeli o dokładnej liczbie wierszy - od końca (`table_page_plan`). W pamięci zostaje
+    /// tylko ta strona. Liczba stron z liczby wierszy (szacowanej albo dokładnej); pełna strona przy końcu szacunku
+    /// dodaje następną, bo szacunek bywa za mały.
+    pub async fn table_page(&self, result_id: &str, page: usize, page_size: usize, sort: &[SortKey]) -> Result<Page, String> {
+        let page_size = page_size.max(1);
+        let offset = page * page_size;
+        let (connection_id, sql, rows, reversed) = {
+            let tables = self.tables.lock().unwrap();
+            let stored = tables.get(result_id).ok_or_else(|| "The result is no longer available.".to_string())?;
+            let order = table_order(&stored.columns, sort, &stored.primary_key);
+            let exact_total = stored.exact.then_some(stored.rows.unwrap_or(0) as usize);
+            let (reversed, limit, query_offset) = table_page_plan(exact_total, !order.is_empty(), page_size, offset);
+            (stored.connection_id.clone(), table_page_sql(&stored.table, &order, reversed, limit, query_offset), stored.rows, reversed)
+        };
+        let connection = self.connection(&connection_id)?;
+        let mut conn = self.prepared_connection(&connection).await?;
+        let mut result = conn.query_iter(sql).await.map_err(|error| error.to_string())?;
+        let mysql_columns: Vec<Column> = result.columns().map(|columns| columns.to_vec()).unwrap_or_default();
+        let fetched: Vec<Row> = result.collect().await.map_err(|error| error.to_string())?;
+        let mut page_rows: Vec<Vec<Cell>> = fetched
+            .into_iter()
+            .map(|row| row.unwrap().into_iter().zip(mysql_columns.iter()).map(|(value, column)| to_cell(value, column)).collect())
+            .collect();
+        if reversed {
+            page_rows.reverse();
+        }
+        let known = rows.unwrap_or(0) as usize;
+        let mut pages = known.div_ceil(page_size).max(1);
+        if page_rows.len() < page_size {
+            // Niepełna strona to koniec tabeli - także gdy szacunek mówił o większej liczbie wierszy.
+            pages = page + 1;
+        } else if page + 1 >= pages {
+            pages = page + 2;
+        }
+        let row_indexes: Vec<usize> = (offset..offset + page_rows.len()).collect();
+        if let Some(stored) = self.tables.lock().unwrap().get_mut(result_id) {
+            stored.page_offset = offset;
+            stored.page_rows = page_rows.clone();
+        }
+        Ok(Page { rows: page_rows, row_indexes, page, pages, stored_rows: known })
+    }
+
+    /// Dokładna liczba wierszy tabeli otwartej przez `open_table` (`COUNT(*)`); zastępuje szacunek.
+    pub async fn count_table_rows(&self, result_id: &str) -> Result<u64, String> {
+        let (connection_id, table) = {
+            let tables = self.tables.lock().unwrap();
+            let stored = tables.get(result_id).ok_or_else(|| "The result is no longer available.".to_string())?;
+            (stored.connection_id.clone(), stored.table.clone())
+        };
+        let connection = self.connection(&connection_id)?;
+        let mut conn = self.prepared_connection(&connection).await?;
+        let count: Option<u64> = conn.query_first(format!("SELECT COUNT(*) FROM {}", quote_identifier(&table))).await.map_err(|error| error.to_string())?;
+        let count = count.unwrap_or(0);
+        if let Some(stored) = self.tables.lock().unwrap().get_mut(result_id) {
+            stored.rows = Some(count);
+            stored.exact = true;
+        }
+        Ok(count)
     }
 
     /// Kolumny i wiersze wyniku w bieżącej kolejności sortowania, ograniczone do podanych indeksów (albo wszystkie).
+    /// Dla tabeli ze stronicowaniem po stronie serwera - tylko z bieżącej strony.
     pub fn rows_for(&self, result_id: &str, row_indexes: Option<&[usize]>, limit: Option<usize>) -> Result<(Vec<ColumnInfo>, Vec<Vec<Cell>>), String> {
+        if let Some(table) = self.tables.lock().unwrap().get(result_id) {
+            let rows: Vec<Vec<Cell>> = match row_indexes {
+                Some(indexes) => indexes
+                    .iter()
+                    .filter_map(|index| index.checked_sub(table.page_offset).and_then(|position| table.page_rows.get(position)).cloned())
+                    .collect(),
+                None => table.page_rows.clone(),
+            };
+            return Ok((table.columns.clone(), rows.into_iter().take(limit.unwrap_or(usize::MAX)).collect()));
+        }
         let results = self.results.lock().unwrap();
         let stored = results.get(result_id).ok_or_else(|| "The result is no longer available.".to_string())?;
         let indexes: Vec<usize> = match row_indexes {
@@ -748,6 +954,40 @@ mod tests {
     fn formats_tsv_without_masking() {
         let text = format_rows(&columns(), &rows(), "tsv", None, MaskMode::Prefix3);
         assert!(text.contains("anna.przyklad@example.pl"), "Plain copy should not mask");
+    }
+
+    #[test]
+    fn orders_table_pages_by_sort_then_primary_key() {
+        let columns = columns();
+        let primary_key = vec!["uuid".to_string()];
+        assert_eq!(table_order(&columns, &[], &primary_key), vec![("uuid".to_string(), false)], "Without sorting - primary key");
+        let sort = [SortKey { column: 2, descending: true }, SortKey { column: 9, descending: false }];
+        assert_eq!(
+            table_order(&columns, &sort, &primary_key),
+            vec![("amount".to_string(), true), ("uuid".to_string(), false)],
+            "Unknown sort columns are skipped, primary key breaks ties"
+        );
+        assert!(table_order(&columns, &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn builds_table_page_sql_forward_and_reversed() {
+        let order = vec![("amount".to_string(), true), ("uuid".to_string(), false)];
+        assert_eq!(table_page_sql("users", &[], false, 50, 100), "SELECT * FROM `users` LIMIT 50 OFFSET 100");
+        assert_eq!(table_page_sql("we`ird", &order, false, 10, 0), "SELECT * FROM `we``ird` ORDER BY `amount` DESC, `uuid` LIMIT 10 OFFSET 0");
+        assert_eq!(table_page_sql("t", &order, true, 10, 5), "SELECT * FROM `t` ORDER BY `amount`, `uuid` DESC LIMIT 10 OFFSET 5");
+    }
+
+    #[test]
+    fn reads_far_pages_from_the_end() {
+        // 8 000 003 wierszy po 50: ostatnia strona (offset 8 000 000) - od końca, 3 wiersze bez przesunięcia.
+        assert_eq!(table_page_plan(Some(8_000_003), true, 50, 8_000_000), (true, 3, 0));
+        // Przedostatnia: 50 wierszy, pominięte 3 ostatnie.
+        assert_eq!(table_page_plan(Some(8_000_003), true, 50, 7_999_950), (true, 50, 3));
+        // Pierwsza połowa, szacunek albo brak kolejności - zwykły OFFSET.
+        assert_eq!(table_page_plan(Some(8_000_003), true, 50, 100), (false, 50, 100));
+        assert_eq!(table_page_plan(None, true, 50, 8_000_000), (false, 50, 8_000_000));
+        assert_eq!(table_page_plan(Some(8_000_003), false, 50, 8_000_000), (false, 50, 8_000_000));
     }
 
     #[test]

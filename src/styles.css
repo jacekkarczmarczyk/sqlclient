@@ -158,6 +158,12 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 @keyframes spin { to { transform: rotate(360deg); } }
 .tab-icon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; line-height: 1; }
 .tab-icon .spinner { width: 10px; height: 10px; }
+.tab-table-icon { display: inline-flex; color: var(--muted); }
+.tab.active .tab-table-icon { color: #9cc2ff; }
+.rows-approx { background: transparent; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; border-bottom: 1px dashed var(--muted); }
+.rows-approx:hover { color: #9cc2ff; border-bottom-color: #9cc2ff; }
+.rows-counting { display: inline-flex; align-items: center; gap: 6px; }
+.rows-counting .spinner { width: 10px; height: 10px; }
 .icon-ok { color: var(--ok); }
 .icon-err { color: var(--danger); }
 

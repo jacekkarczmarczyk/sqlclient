@@ -12,9 +12,9 @@ mostem TCP.
 
 - `main` - z argumentem `--mcp` uruchamia `mcp::run()` (serwer MCP na stdio), w przeciwnym razie okno aplikacji
   `run()` [main.rs:main].
-- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 22 komendy Tauri: `list_connections`, `save_connection`,
+- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 24 komendy Tauri: `list_connections`, `save_connection`,
   `delete_connection`, `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`,
-  `get_page`, `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`,
+  `get_page`, `open_table`, `count_table_rows`, `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`,
   `clear_history`, `schema_completion`, `describe_schema`, `install_status`, `install_app`, `uninstall_app`,
   `mcp_info` [lib.rs:run; commands.rs].
 - `describe_schema` (komenda dla panelu schematu i narzędzie MCP, ta sama logika): bez tabeli - tabele bazy z
@@ -63,6 +63,15 @@ mostem TCP.
   [engine.rs:add_history; config.rs:Settings].
 - Czyszczenie historii (`clear_history`, wybór źródeł) jest tylko komendą interfejsu - most MCP go nie udostępnia;
   nieczytelne linie pliku zostają [engine.rs:clear_history; bridge.rs:handle_tool].
+- Tabela otwarta z panelu schematu (`open_table`) jest stronicowana po stronie serwera: przy otwarciu tylko kolumny
+  (`SELECT * … LIMIT 0`) i szacunek liczby wierszy (`information_schema.TABLES.TABLE_ROWS`); każda strona to
+  `SELECT * FROM … ORDER BY <sortowanie>, <klucz główny> LIMIT … OFFSET …` w bazie (klucz główny daje stałą kolejność
+  stron, także bez sortowania); strona z drugiej połowy tabeli o dokładnej liczbie wierszy jest pobierana od końca -
+  odwrócone sortowanie, mały `OFFSET`, wiersze odwracane z powrotem - bo duży `OFFSET` czyta wszystkie wcześniejsze
+  wiersze [engine.rs:table_order, table_page_plan]; w pamięci tylko bieżąca strona (kopiowanie, maskowanie
+  i `column_states` działają na niej); `count_table_rows` (`COUNT(*)`) zastępuje szacunek dokładną liczbą; pełna
+  strona przy końcu szacunku dodaje następną; otwarcie trafia do historii jak zapytanie użytkownika
+  [engine.rs:open_table, table_page, count_table_rows, rows_for; commands.rs:get_page].
 - W pamięci najwyżej `MAX_STORED_ROWS` = 100 000 wierszy wyniku (dalsze tylko liczone, `truncated`), historia
   w pamięci - `HISTORY_LIMIT` = 500 wpisów [engine.rs].
 - Anulowanie: `KILL QUERY` na osobnym połączeniu z tej samej puli, tylko w stanie `running` [engine.rs:cancel].
