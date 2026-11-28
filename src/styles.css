@@ -30,6 +30,9 @@ textarea { font-family: var(--mono); font-size: 12px; resize: vertical; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.danger { border-color: var(--danger); color: #ffb3b3; }
 .btn.link { background: transparent; border-color: transparent; color: var(--accent); }
+.split-btn { display: inline-flex; }
+.split-btn > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split-btn > .btn:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-color: rgba(0,0,0,.25); padding: 4px 6px; }
 .kbd { color: var(--muted); font-size: 11px; }
 .muted { color: var(--muted); }
 .spacer { flex: 1; }

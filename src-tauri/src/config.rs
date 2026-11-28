@@ -46,6 +46,9 @@ pub struct Settings {
     /// Czy użytkownik odrzucił propozycję instalacji.
     #[serde(default)]
     pub install_prompt_dismissed: bool,
+    /// Czy zapisywać w historii zapytania użytkownika (domyślnie nie); zapytania MCP są zapisywane zawsze.
+    #[serde(default)]
+    pub save_user_history: bool,
 }
 
 pub fn app_dir() -> PathBuf {

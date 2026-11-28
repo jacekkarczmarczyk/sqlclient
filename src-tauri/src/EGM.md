@@ -12,12 +12,14 @@ mostem TCP.
 
 - `main` - z argumentem `--mcp` uruchamia `mcp::run()` (serwer MCP na stdio), w przeciwnym razie okno aplikacji
   `run()` [main.rs:main].
-- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 20 komend Tauri: `list_connections`, `save_connection`,
+- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 21 komend Tauri: `list_connections`, `save_connection`,
   `delete_connection`, `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`,
   `get_page`, `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`,
-  `schema_completion`, `install_status`, `install_app`, `uninstall_app`, `mcp_info` [lib.rs:run; commands.rs].
+  `clear_history`, `schema_completion`, `install_status`, `install_app`, `uninstall_app`, `mcp_info`
+  [lib.rs:run; commands.rs].
 - `Engine` - `start_query`, `status`, `cancel`, `page`, `rows_for`, `release`, `masked_rows_for_mcp`,
-  `column_states`, `schema_completion`, `describe_schema`, `test_connection`, `reset_pool`, `history`;
+  `column_states`, `schema_completion`, `describe_schema`, `test_connection`, `reset_pool`, `history`,
+  `clear_history`;
   typy `QueryOutcome`, `QueryStatus`, `Page`, `SortKey`, `ColumnInfo`, `HistoryEntry`, `Source` [engine.rs].
 - `format_rows` - tekst do schowka w formacie Markdown, CSV albo TSV, z regułami maskowania albo jawnie
   [engine.rs:format_rows].
@@ -48,6 +50,11 @@ mostem TCP.
   [sql_guard.rs:check_read_only; engine.rs:start_query].
 - Zapytanie ze źródła MCP (`Source::Claude`) na połączeniu z `mcp_enabled = false` jest odrzucane
   [engine.rs:start_query]; `describe_schema` sprawdza to samo [bridge.rs:handle_tool].
+- Historia: zapytania użytkownika (`Source::User`, także odrzucone) trafiają do pliku i listy tylko przy
+  `Settings.save_user_history` (domyślnie `false`); zapytania MCP (`Source::Claude`) zawsze
+  [engine.rs:add_history; config.rs:Settings].
+- Czyszczenie historii (`clear_history`, wybór źródeł) jest tylko komendą interfejsu - most MCP go nie udostępnia;
+  nieczytelne linie pliku zostają [engine.rs:clear_history; bridge.rs:handle_tool].
 - W pamięci najwyżej `MAX_STORED_ROWS` = 100 000 wierszy wyniku (dalsze tylko liczone, `truncated`), historia
   w pamięci - `HISTORY_LIMIT` = 500 wpisów [engine.rs].
 - Anulowanie: `KILL QUERY` na osobnym połączeniu z tej samej puli, tylko w stanie `running` [engine.rs:cancel].
@@ -85,7 +92,8 @@ mostem TCP.
 
 ## Side Effects
 
-- Pliki w `%APPDATA%\sql-client`: `connections.json`, `settings.json`, `history.jsonl` (dopisywany, nieprzycinany),
+- Pliki w `%APPDATA%\sql-client`: `connections.json`, `settings.json`, `history.jsonl` (dopisywany, nieprzycinany;
+  przepisywany przy `clear_history`),
   `bridge.json` (port i token mostu, nadpisywany przy starcie) [config.rs; engine.rs:add_history; bridge.rs:start].
 - Menedżer poświadczeń Windows: zapis, odczyt i usuwanie haseł połączeń [config.rs].
 - Połączenia z bazą: zapytania użytkownika i MCP w zadaniach w tle, `SELECT VERSION()`, `KILL QUERY`, odczyty

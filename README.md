@@ -45,7 +45,9 @@ Hasło jest w `test-db/docker-compose.yml` (dotyczy tylko tej lokalnej bazy).
   „kolumna = wartość”, maskuj / jawnie) definiowane przez użytkownika w aplikacji i zapisywane w
   `%APPDATA%\sql-client\settings.json` (domyślnie brak reguł), a bez pasującej reguły - wykrywanie po nazwach kolumn
   i wartościach (e-mail, IP, PESEL, NIP). W MCP dodatkowo maskowany jest tekst wolny.
-- **Historia** zapytań użytkownika i Claude w `%APPDATA%\sql-client\history.jsonl`.
+- **Historia** w `%APPDATA%\sql-client\history.jsonl`: zapytania Claude zawsze, Twoje tylko po włączeniu
+  „Save my queries” (strzałka przy History; domyślnie wyłączone). Tam też „Clear…” - czyszczenie wybranych wpisów,
+  tylko z aplikacji.
 - **Instalacja**: uruchomiony spoza `%LOCALAPPDATA%\Programs\sql-client` pyta „Uruchom / Zainstaluj”.
 
 ## MCP

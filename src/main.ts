@@ -1,7 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
-import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText } from './api';
-import { maybeAskInstall, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
-import { append, askText, clear, h, openContextMenu, toast, writeClipboard } from './dom';
+import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings } from './api';
+import { maybeAskInstall, openClearHistoryDialog, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
+import { append, askText, clear, h, openContextMenu, openMenuBelow, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
 import { splitStatements, Statement, statementAt } from './splitter';
@@ -221,6 +221,27 @@ async function loadSchema(connectionId: string): Promise<void> {
   }
 }
 
+/** Menu strzałki przy History: zapisywanie Twoich zapytań (zapytania MCP są zapisywane zawsze) i czyszczenie. */
+async function openHistoryMenu(anchor: HTMLElement): Promise<void> {
+  let settings: Settings;
+  try {
+    settings = await api.getSettings();
+  } catch (error) {
+    toast(errorText(error));
+    return;
+  }
+  openMenuBelow(anchor, [
+    {
+      label: `${settings.saveUserHistory ? '✓' : '   '} Save my queries`,
+      action: () => void api.saveSettings({ ...settings, saveUserHistory: !settings.saveUserHistory })
+        .then(() => toast(settings.saveUserHistory ? 'Your queries are no longer saved in history' : 'Your queries are saved in history'))
+        .catch((error: unknown) => toast(errorText(error))),
+    },
+    null,
+    { label: 'Clear…', action: () => void openClearHistoryDialog(() => refreshHistory?.() ?? Promise.resolve()) },
+  ]);
+}
+
 function renderTopbar(): void {
   clear(topbar);
   const tab = currentTab();
@@ -240,13 +261,15 @@ function renderTopbar(): void {
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Connections'),
     h('button', { class: 'btn', onclick: () => void openRulesDialog(refreshAllColumnStates) }, '🔒 Masking rules'),
-    h('button', { class: 'btn', onclick: async () => { refreshHistory = await openHistoryDialog((sql) => addEditorTab(sql)); } }, 'History'),
+    h('span', { class: 'split-btn' },
+      h('button', { class: 'btn', onclick: async () => { refreshHistory = await openHistoryDialog((sql) => addEditorTab(sql)); } }, 'History'),
+      h('button', { class: 'btn', title: 'History options', onclick: (event: Event) => void openHistoryMenu(event.currentTarget as HTMLElement) }, '▾')),
     h('button', { class: 'btn', onclick: () => void openMcpDialog() }, 'MCP'),
   );
   if (connection?.readOnly) {
     banner.style.display = '';
     banner.style.background = connection.color;
-    banner.textContent = `⚠ ${connection.name.toUpperCase()} - read-only · READ ONLY session · query time limit ${connection.timeoutSeconds} s · every query is recorded in history`;
+    banner.textContent = `⚠ ${connection.name.toUpperCase()} - read-only · READ ONLY session · query time limit ${connection.timeoutSeconds} s`;
   } else {
     banner.style.display = 'none';
   }

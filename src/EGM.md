@@ -12,7 +12,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 
 - `api` - opakowanie `invoke` na komendy backendu: `list_connections`, `save_connection`, `delete_connection`,
   `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`, `get_page`,
-  `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`,
+  `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`, `clear_history`,
   `schema_completion`, `install_status`, `install_app`, `uninstall_app`, `mcp_info`; typy odpowiedzi
   (`Connection`, `QueryStatus`, `Page`, `MaskRule`, `Settings`, `HistoryEntry`…) i `errorText` [api.ts].
 - `main.ts:start` - punkt wejścia: montuje UI w `#app`, odtwarza zakładki, nasłuchuje zdarzeń Tauri `put-in-editor`
@@ -23,15 +23,18 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Menu zakładki (prawy przycisk): Rename…, Close, Close Others, Close Tabs to the Left/Right, Close All; dwuklik -
   zmiana nazwy [main.ts:openTabMenu]; to samo menu i dwuklik mają zakładki wyników, z zamykaniem zablokowanym
   w trakcie wykonywania [main.ts:openTabsMenu, closeResultTabs, renameResultTab].
-- Okna: `openConnectionsDialog`, `openMaskedCopyDialog`, `openRulesDialog`, `openHistoryDialog`, `openMcpDialog`,
-  `maybeAskInstall` [dialogs.ts].
+- Okna: `openConnectionsDialog`, `openMaskedCopyDialog`, `openRulesDialog`, `openHistoryDialog`,
+  `openClearHistoryDialog`, `openMcpDialog`, `maybeAskInstall` [dialogs.ts].
+- History w górnym pasku to split button: przycisk otwiera okno historii, strzałka - menu z przełącznikiem
+  „Save my queries” (`Settings.saveUserHistory`, domyślnie wyłączony) i „Clear…” (okno z wyborem: moje zapytania,
+  zapytania MCP) [main.ts:openHistoryMenu; dialogs.ts:openClearHistoryDialog].
 - `ResultTab` - jedno wykonane zapytanie: `run`, `cancel`, `loadPage`, `refreshColumnStates`, `release`,
   `rowsForCopy`, `scalar`, `render` [results.ts:ResultTab].
 - `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `replaceInlineResults`,
   `showErrorMarks`, `showRunning`, `format` [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
-  `askConfirm`, `askText`, `openContextMenu`, `openDialog` [dom.ts].
+  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog` [dom.ts].
 
 ## Invariants
 
@@ -81,8 +84,9 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   pomijane [main.ts:STORAGE_KEY, PAGE_SIZE_KEY].
 - `sessionStorage`: `sql-client.installAsked` [dialogs.ts:maybeAskInstall].
 - Schowek: kopiowanie wyników, wartości skalarnych i komendy MCP [dom.ts:writeClipboard].
-- Trwałe zmiany przez backend: `save_settings` (reguły i tryb maskowania, pytanie o instalację), `save_connection`,
-  `delete_connection`, `import_option_file`, `install_app`, `uninstall_app` [dialogs.ts; main.ts:toggleColumnRule].
+- Trwałe zmiany przez backend: `save_settings` (reguły i tryb maskowania, pytanie o instalację, zapisywanie
+  historii), `clear_history`, `save_connection`, `delete_connection`, `import_option_file`, `install_app`,
+  `uninstall_app` [dialogs.ts; main.ts:toggleColumnRule, openHistoryMenu].
 - Listenery na `document`: skróty klawiszowe, zamykanie menu, okien i menu kontekstowego [main.ts; dom.ts].
 
 ## Verification

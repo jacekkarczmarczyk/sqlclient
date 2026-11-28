@@ -41,6 +41,7 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::history,
+            commands::clear_history,
             commands::schema_completion,
             commands::install_status,
             commands::install_app,

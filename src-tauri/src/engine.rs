@@ -304,7 +304,12 @@ impl Engine {
         Ok(format!("connected, {}, {} ms", version.unwrap_or_default(), started.elapsed().as_millis()))
     }
 
+    /// Dopisuje wpis do historii (plik i lista w pamięci). Zapytania użytkownika tylko przy włączonym
+    /// `save_user_history`; zapytania MCP zawsze.
     fn add_history(&self, entry: HistoryEntry) {
+        if entry.source == Source::User && !config::load_settings().map(|settings| settings.save_user_history).unwrap_or(false) {
+            return;
+        }
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(config::app_dir().join("history.jsonl")) {
             if let Ok(line) = serde_json::to_string(&entry) {
                 let _ = writeln!(file, "{line}");
@@ -318,6 +323,30 @@ impl Engine {
 
     pub fn history(&self) -> Vec<HistoryEntry> {
         self.history.lock().unwrap().iter().rev().cloned().collect()
+    }
+
+    /// Usuwa z historii (plik i lista w pamięci) wpisy wybranych źródeł; nieczytelne linie pliku zostają.
+    pub fn clear_history(&self, user: bool, claude: bool) -> Result<(), String> {
+        let removed = |source: Source| match source {
+            Source::User => user,
+            Source::Claude => claude,
+        };
+        let mut history = self.history.lock().unwrap();
+        let path = config::app_dir().join("history.jsonl");
+        match std::fs::read_to_string(&path) {
+            Ok(content) => {
+                let kept: String = content
+                    .lines()
+                    .filter(|line| serde_json::from_str::<HistoryEntry>(line).map_or(true, |entry| !removed(entry.source)))
+                    .map(|line| format!("{line}\n"))
+                    .collect();
+                std::fs::write(&path, kept).map_err(|error| format!("Cannot write {}: {error}", path.display()))?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Cannot read {}: {error}", path.display())),
+        }
+        history.retain(|entry| !removed(entry.source));
+        Ok(())
     }
 
     /// Rozpoczyna zapytanie w tle i zwraca jego identyfikator. Zapytanie odrzucone przez tryb tylko do odczytu

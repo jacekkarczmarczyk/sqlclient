@@ -107,8 +107,18 @@ export interface ContextMenuItem {
 /** Menu kontekstowe w miejscu kliknięcia; `null` w liście to separator. Zamyka się po wyborze, kliknięciu obok albo Escape. */
 export function openContextMenu(event: MouseEvent, items: (ContextMenuItem | null)[]): void {
   event.preventDefault();
+  openMenuAt(event.clientX, event.clientY, items);
+}
+
+/** To samo menu pod elementem (np. strzałką split buttona), wyrównane do jego lewej krawędzi (przy prawym brzegu okna - przesunięte). */
+export function openMenuBelow(anchor: HTMLElement, items: (ContextMenuItem | null)[]): void {
+  const rect = anchor.getBoundingClientRect();
+  openMenuAt(rect.left, rect.bottom + 2, items);
+}
+
+function openMenuAt(x: number, y: number, items: (ContextMenuItem | null)[]): void {
   document.querySelectorAll('.context-menu').forEach((menu) => menu.remove());
-  const menu = h('div', { class: 'context-menu', style: `left:${event.clientX}px;top:${event.clientY}px` });
+  const menu = h('div', { class: 'context-menu', style: `left:${x}px;top:${y}px` });
   const close = (): void => {
     menu.remove();
     document.removeEventListener('mousedown', onOutside);

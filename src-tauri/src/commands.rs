@@ -159,6 +159,11 @@ pub fn history(engine: EngineState<'_>) -> Vec<HistoryEntry> {
 }
 
 #[tauri::command]
+pub fn clear_history(engine: EngineState<'_>, user: bool, claude: bool) -> Result<(), String> {
+    engine.clear_history(user, claude)
+}
+
+#[tauri::command]
 pub async fn schema_completion(engine: EngineState<'_>, connection_id: String) -> Result<HashMap<String, Vec<String>>, String> {
     engine.schema_completion(&connection_id).await
 }

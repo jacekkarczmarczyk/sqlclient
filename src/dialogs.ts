@@ -262,6 +262,39 @@ export async function openHistoryDialog(onOpen: (sql: string) => void): Promise<
   return refresh;
 }
 
+/** Czyszczenie historii z wyborem źródeł (Twoje zapytania, zapytania MCP); po wyczyszczeniu woła `onCleared`. */
+export function openClearHistoryDialog(onCleared: () => Promise<void>): void {
+  let user = true;
+  let claude = false;
+  const message = h('div', { class: 'message' });
+  const checkbox = (label: string, checked: boolean, change: (value: boolean) => void) =>
+    h('label', {}, h('input', { type: 'checkbox', checked, onchange: (event: Event) => change((event.target as HTMLInputElement).checked) }), ` ${label}`);
+  const body = h('div', { class: 'body' },
+    h('div', {}, 'Remove entries from the history file and the History list:'),
+    checkbox('My queries', user, (value) => { user = value; }),
+    checkbox('MCP queries (Claude)', claude, (value) => { claude = value; }));
+  let close = (): void => {};
+  const footer = h('div', { class: 'foot' },
+    message,
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+    h('button', { class: 'btn danger', onclick: async () => {
+      if (!user && !claude) {
+        message.textContent = 'Select what to clear.';
+        return;
+      }
+      try {
+        await api.clearHistory(user, claude);
+        await onCleared();
+        toast('History cleared');
+        close();
+      } catch (error) {
+        message.textContent = errorText(error);
+      }
+    } }, 'Clear'));
+  close = openDialog('Clear history', body, footer);
+}
+
 /** Informacje o MCP i instalacji. */
 export async function openMcpDialog(): Promise<void> {
   const info = await api.mcpInfo();

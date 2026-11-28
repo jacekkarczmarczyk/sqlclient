@@ -80,6 +80,8 @@ export interface Settings {
   maskMode: MaskMode;
   maskRules: MaskRule[];
   installPromptDismissed: boolean;
+  /** Zapisywanie Twoich zapytań w historii (domyślnie wyłączone); zapytania MCP są zapisywane zawsze. */
+  saveUserHistory: boolean;
 }
 
 export interface HistoryEntry {
@@ -124,6 +126,7 @@ export const api = {
   getSettings: () => invoke<Settings>('get_settings'),
   saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
   history: () => invoke<HistoryEntry[]>('history'),
+  clearHistory: (user: boolean, claude: boolean) => invoke<void>('clear_history', { user, claude }),
   schemaCompletion: (connectionId: string) => invoke<Record<string, string[]>>('schema_completion', { connectionId }),
   installStatus: () => invoke<InstallStatus>('install_status'),
   installApp: () => invoke<void>('install_app'),
