@@ -214,7 +214,9 @@ table.grid { border-collapse: collapse; font: 12.5px var(--mono); }
 .dialog .message { color: #ffb3b3; white-space: pre-wrap; }
 .dialog .message.ok { color: var(--ok); }
 pre.preview { margin: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font: 12px var(--mono); overflow: auto; max-height: 260px; }
-pre.preview.create-table { max-height: 60vh; }
+.create-table { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.create-table .cm-editor { max-height: 60vh; font-size: 12px; }
+.create-table .cm-scroller { font-family: var(--mono); }
 
 .cols { border: 1px solid var(--border); border-radius: 6px; }
 .cols > div, .cols > label { display: grid; grid-template-columns: 26px minmax(140px, 260px) 1fr; padding: 5px 10px; border-bottom: 1px solid #333538; align-items: center; }

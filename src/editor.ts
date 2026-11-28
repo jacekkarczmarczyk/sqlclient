@@ -264,6 +264,17 @@ const runningGutter = [
   }),
 ];
 
+/** Podgląd SQL tylko do odczytu, z kolorowaniem składni jak w edytorze (np. CREATE TABLE); zaznaczanie i Ctrl+A działają. */
+export function createSqlViewer(parent: HTMLElement, text: string): EditorView {
+  return new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: text,
+      extensions: [lineNumbers(), drawSelection(), sql({ dialect: MySQL }), oneDark, EditorState.readOnly.of(true), keymap.of(defaultKeymap)],
+    }),
+  });
+}
+
 export function createEditor(parent: HTMLElement, initialText: string, onRun: () => void, onExplain: () => void, onFormat: () => void, onRunInNewTabs: () => void): SqlEditor {
   const language = new Compartment();
   const languageFor = (schema: Record<string, string[]>) => sql({ dialect: MySQL, schema, upperCaseKeywords: true });
