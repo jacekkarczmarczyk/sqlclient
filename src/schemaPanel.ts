@@ -174,13 +174,36 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
       section(table, 'Indexes', description.indexes.map((index) => h('div', { class: 'schema-row' },
         h('span', { class: 'schema-name' }, index.name, index.unique ? h('span', { class: 'schema-badge uq' }, 'UQ') : null),
         h('span', { class: 'schema-type' }, index.columns)))),
-      section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row', title: key.name },
+      section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row schema-link', title: `${key.name}\n\nClick to go to ${tableOf(key.references)}`, onclick: () => reveal(tableOf(key.references)) },
         h('span', { class: 'schema-name' }, key.column),
         h('span', { class: 'schema-type' }, `→ ${key.references}`)))),
-      section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row', title: reference.name },
+      section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row schema-link', title: `${reference.name}\n\nClick to go to ${tableOf(reference.from)}`, onclick: () => reveal(tableOf(reference.from)) },
         h('span', { class: 'schema-name' }, reference.from),
         h('span', { class: 'schema-type' }, `→ ${reference.column}`)))));
   };
+
+  /** Nazwa tabeli z „tabela.kolumna”. */
+  const tableOf = (qualified: string): string => qualified.slice(0, qualified.indexOf('.'));
+
+  /** Przejście do tabeli (klucz obcy, „Referenced by”): rozwija ją i przewija do niej; filtr, który ją ukrywa, jest czyszczony. */
+  function reveal(table: string): void {
+    if (filter.columnMode || !matchesTable(filter, table)) {
+      filterInput.value = '';
+      filter = parseSchemaFilter('');
+    }
+    expandedTables().add(table);
+    if (!descriptions.has(descriptionKey(table))) {
+      loadDescription(table);
+    }
+    render();
+    const row = [...list.querySelectorAll<HTMLElement>('.schema-table')].find((element) => element.dataset.table === table);
+    if (row) {
+      row.scrollIntoView({ block: 'start' });
+      row.classList.remove('flash');
+      void row.offsetWidth; // restart animacji przy ponownym kliknięciu
+      row.classList.add('flash');
+    }
+  }
 
   function render(): void {
     const scrollTop = list.scrollTop;
@@ -233,6 +256,7 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
       // Rozwijanie tylko strzałką - reszta wiersza zostaje na inne działania (np. dwuklik).
       list.append(h('div', {
         class: isOpen ? 'schema-table open' : 'schema-table',
+        'data-table': table.name,
         title: `${table.name}\n\nDouble-click to show its rows (SELECT *)`,
         ondblclick: (event: MouseEvent) => {
           if (!(event.target as HTMLElement).closest('.schema-toggle')) {
