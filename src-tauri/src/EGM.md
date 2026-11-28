@@ -19,7 +19,7 @@ mostem TCP.
   [lib.rs:run; commands.rs].
 - `Engine` - `start_query`, `status`, `cancel`, `page`, `rows_for`, `release`, `masked_rows_for_mcp`,
   `column_states`, `schema_completion`, `describe_schema`, `test_connection`, `reset_pool`, `history`,
-  `clear_history`;
+  `clear_history`, `query_owner`;
   typy `QueryOutcome`, `QueryStatus`, `Page`, `SortKey`, `ColumnInfo`, `HistoryEntry`, `Source` [engine.rs].
 - `format_rows` - tekst do schowka w formacie Markdown, CSV albo TSV, z regułami maskowania albo jawnie
   [engine.rs:format_rows].
@@ -31,7 +31,7 @@ mostem TCP.
   `sensitive_value_kind`, `mask_value`, `is_safe_for_mcp` [masking.rs].
 - `Connection`, `ConnectionSummary`, `Settings`, `app_dir`, `load/save_connections`, `load/save_settings`,
   `set/get/has/delete_password`, `parse_option_file`, `connections_from_option_file` [config.rs].
-- Most: `start`, `handle_tool`, `BridgeInfo`, `bridge_file`; protokół - jedna linia JSON `{token, tool, arguments}`
+- Most: `start`, `handle_tool`, `check_access`, `BridgeInfo`, `bridge_file`; protokół - jedna linia JSON `{token, tool, arguments}`
   na żądanie i `{ok, result | error}` na odpowiedź [bridge.rs].
 - MCP (JSON-RPC 2.0 na stdio): `initialize`, `ping`, `tools/list`, `tools/call`; narzędzia `list_connections`,
   `run_query`, `explain`, `query_status`, `cancel_query`, `describe_schema`, `put_in_editor` [mcp.rs:tools,
@@ -50,8 +50,11 @@ mostem TCP.
   zaraz po nim jest `SELECT` albo `WITH`, a reszta przechodzi to samo sprawdzenie (`ANALYZE TABLE` i MySQL-owe
   `EXPLAIN ANALYZE` są odrzucane); odrzucenie trafia do historii jako `rejected`
   [sql_guard.rs:check_read_only; engine.rs:start_query].
-- Zapytanie ze źródła MCP (`Source::Claude`) na połączeniu z `mcp_enabled = false` jest odrzucane
-  [engine.rs:start_query]; `describe_schema` sprawdza to samo [bridge.rs:handle_tool].
+- Dostęp MCP sprawdza jedna bramka na początku `handle_tool`, przed każdym narzędziem: połączenie wywołania
+  (argument `connection` albo - dla `query_status`/`cancel_query` - połączenie zapytania z `Engine::query_owner`) musi
+  mieć `mcp_enabled`; `queryId` zapytania, którego nie uruchomiło MCP, daje „No such query.”; `put_in_editor` bez
+  `connection` przechodzi; narzędzie spoza listy bramki jest odrzucane [bridge.rs:check_access]. Druga linia:
+  `start_query` odrzuca zapytanie `Source::Claude` na połączeniu bez dostępu MCP [engine.rs:start_query].
 - Historia: zapytania użytkownika (`Source::User`, także odrzucone) trafiają do pliku i listy tylko przy
   `Settings.save_user_history` (domyślnie `false`); zapytania MCP (`Source::Claude`) zawsze
   [engine.rs:add_history; config.rs:Settings].
@@ -77,7 +80,6 @@ mostem TCP.
   nie mają opcji maskowania [bridge.rs:handle_tool; mcp.rs:tools].
 - Odpowiedź MCP zawiera najwyżej `MCP_ROW_LIMIT` = 200 wierszy; `run_query` i `query_status` - zamaskowane,
   `explain` - jawny plan zapytania [bridge.rs:status_response].
-- `query_status`, `cancel_query` i `put_in_editor` działają bez sprawdzania `mcp_enabled` [bridge.rs:handle_tool].
 - Hasła tylko w Menedżerze poświadczeń Windows (serwis `sql-client`, konto = id połączenia); `Connection` nie ma pola
   hasła, interfejs dostaje tylko `has_password`, MCP - `ConnectionSummary` bez hosta, użytkownika i bazy
   [config.rs; commands.rs:ConnectionView; bridge.rs:handle_tool].

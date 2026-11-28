@@ -41,7 +41,8 @@ Claude (klient MCP) --stdio--> sql-client.exe --mcp --TCP 127.0.0.1 + token--> a
   domyślnych; MCP nie ma do nich dostępu,
   a jego wyniki są zawsze maskowane w trybie ścisłym (z wyjątkiem planu `explain`) [src-tauri/src/bridge.rs,
   masking.rs].
-- Dostęp MCP włącza i wyłącza się osobno dla każdego połączenia (`mcp_enabled`) [src-tauri/src/config.rs].
+- Dostęp MCP włącza i wyłącza się osobno dla każdego połączenia (`mcp_enabled`) [src-tauri/src/config.rs]; sprawdza
+  go jedna bramka w aplikacji przed każdym narzędziem MCP, nie proces `--mcp` [src-tauri/src/bridge.rs:check_access].
 - Kopiowanie bez maskowania jest dostępne tylko w interfejsie (zwykłe „Copy” i „copy” przy wyniku skalarnym)
   [src/main.ts; src/editor.ts].
 

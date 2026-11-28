@@ -64,4 +64,5 @@ claude mcp add --scope user sql-client -- "<ścieżka>\sql-client.exe" --mcp
 
 Narzędzia: `list_connections`, `run_query`, `explain`, `query_status`, `cancel_query`, `describe_schema`,
 `put_in_editor`. Zapytania Claude są w historii aplikacji, wyniki wracają zamaskowane (do 200 wierszy), a ustawień
-maskowania i połączeń MCP nie zmienia.
+maskowania i połączeń MCP nie zmienia. Połączenie z wyłączonym „MCP access” jest dla Claude niedostępne we wszystkich
+narzędziach (także `put_in_editor`), a `query_status` i `cancel_query` działają tylko na zapytaniach Claude.

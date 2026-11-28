@@ -152,7 +152,47 @@ fn bring_to_front(app: &AppHandle) {
     }
 }
 
+const MCP_DISABLED: &str = "MCP access to this connection is disabled in the application.";
+const NO_SUCH_QUERY: &str = "No such query.";
+
+fn connection_argument<'a>(arguments: &Value, connections: &'a [Connection]) -> Result<&'a Connection, String> {
+    let wanted = arguments["connection"].as_str().ok_or("Missing argument: connection.")?;
+    connections
+        .iter()
+        .find(|connection| connection.id == wanted || connection.name.eq_ignore_ascii_case(wanted))
+        .ok_or_else(|| format!("No connection \"{wanted}\". Use list_connections."))
+}
+
+/// Jedna bramka dostępu MCP przed każdym narzędziem: połączenie wywołania (z argumentu `connection` albo z zapytania
+/// po `queryId`) musi mieć włączony dostęp MCP, a `queryId` musi należeć do zapytania uruchomionego przez MCP
+/// (inaczej „No such query.” - bez zdradzania, że zapytanie użytkownika istnieje). Narzędzie spoza listy jest
+/// odrzucane, więc nowe trzeba tu świadomie dopisać. Sprawdzenie w `Engine::start_query` zostaje jako druga linia.
+pub(crate) fn check_access(
+    tool: &str,
+    arguments: &Value,
+    connections: &[Connection],
+    query_owner: impl Fn(&str) -> Option<(String, Source)>,
+) -> Result<(), String> {
+    let allowed = |connection: &Connection| if connection.mcp_enabled { Ok(()) } else { Err(MCP_DISABLED.to_string()) };
+    match tool {
+        "list_connections" => Ok(()),
+        "run_query" | "explain" | "describe_schema" => allowed(connection_argument(arguments, connections)?),
+        "put_in_editor" if arguments["connection"].is_null() => Ok(()),
+        "put_in_editor" => allowed(connection_argument(arguments, connections)?),
+        "query_status" | "cancel_query" => {
+            let query_id = string_argument(arguments, "queryId")?;
+            let Some((connection_id, Source::Claude)) = query_owner(query_id) else {
+                return Err(NO_SUCH_QUERY.to_string());
+            };
+            let connection = connections.iter().find(|connection| connection.id == connection_id).ok_or(NO_SUCH_QUERY)?;
+            allowed(connection)
+        }
+        other => Err(format!("Unknown tool: {other}")),
+    }
+}
+
 pub async fn handle_tool(engine: &Arc<Engine>, app: &AppHandle, tool: &str, arguments: &Value) -> Result<Value, String> {
+    check_access(tool, arguments, &config::load_connections()?, |query_id| engine.query_owner(query_id))?;
     match tool {
         "list_connections" => {
             let connections: Vec<ConnectionSummary> = config::load_connections()?
@@ -190,9 +230,6 @@ pub async fn handle_tool(engine: &Arc<Engine>, app: &AppHandle, tool: &str, argu
         }
         "describe_schema" => {
             let connection = find_connection(arguments)?;
-            if !connection.mcp_enabled {
-                return Err("MCP access to this connection is disabled in the application.".to_string());
-            }
             engine.describe_schema(&connection.id, arguments["table"].as_str()).await
         }
         "put_in_editor" => {
@@ -207,5 +244,83 @@ pub async fn handle_tool(engine: &Arc<Engine>, app: &AppHandle, tool: &str, argu
             Ok(json!({"inserted": true}))
         }
         other => Err(format!("Unknown tool: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connection(id: &str, name: &str, mcp_enabled: bool) -> Connection {
+        Connection {
+            id: id.into(),
+            name: name.into(),
+            host: "127.0.0.1".into(),
+            port: 3306,
+            user: "u".into(),
+            database: String::new(),
+            read_only: true,
+            timeout_seconds: 30,
+            mcp_enabled,
+            color: String::new(),
+        }
+    }
+
+    fn connections() -> Vec<Connection> {
+        vec![connection("open-id", "dev", true), connection("closed-id", "prod", false)]
+    }
+
+    /// Zapytania: `mcp-dev` - MCP na dev, `user-dev` - użytkownika na dev, `mcp-prod` - MCP na prod (dostęp wyłączony później).
+    fn owner(query_id: &str) -> Option<(String, Source)> {
+        match query_id {
+            "mcp-dev" => Some(("open-id".into(), Source::Claude)),
+            "user-dev" => Some(("open-id".into(), Source::User)),
+            "mcp-prod" => Some(("closed-id".into(), Source::Claude)),
+            _ => None,
+        }
+    }
+
+    fn check(tool: &str, arguments: Value) -> Result<(), String> {
+        check_access(tool, &arguments, &connections(), owner)
+    }
+
+    #[test]
+    fn allows_tools_on_a_connection_with_mcp_access() {
+        assert!(check("list_connections", json!({})).is_ok());
+        assert!(check("run_query", json!({"connection": "dev", "sql": "SELECT 1"})).is_ok());
+        assert!(check("explain", json!({"connection": "open-id", "sql": "SELECT 1"})).is_ok());
+        assert!(check("describe_schema", json!({"connection": "DEV"})).is_ok());
+        assert!(check("put_in_editor", json!({"sql": "SELECT 1", "connection": "dev"})).is_ok());
+        assert!(check("put_in_editor", json!({"sql": "SELECT 1"})).is_ok(), "Without a connection the tab gets the current one");
+        assert!(check("query_status", json!({"queryId": "mcp-dev"})).is_ok());
+        assert!(check("cancel_query", json!({"queryId": "mcp-dev"})).is_ok());
+    }
+
+    #[test]
+    fn rejects_every_tool_on_a_connection_without_mcp_access() {
+        for (tool, arguments) in [
+            ("run_query", json!({"connection": "prod", "sql": "SELECT 1"})),
+            ("explain", json!({"connection": "prod", "sql": "SELECT 1"})),
+            ("describe_schema", json!({"connection": "closed-id"})),
+            ("put_in_editor", json!({"sql": "UPDATE t SET a = 1", "connection": "prod"})),
+            ("query_status", json!({"queryId": "mcp-prod"})),
+            ("cancel_query", json!({"queryId": "mcp-prod"})),
+        ] {
+            assert_eq!(check(tool, arguments), Err(MCP_DISABLED.to_string()), "{tool} must be rejected");
+        }
+    }
+
+    #[test]
+    fn hides_queries_not_started_by_mcp() {
+        assert_eq!(check("query_status", json!({"queryId": "user-dev"})), Err(NO_SUCH_QUERY.to_string()));
+        assert_eq!(check("cancel_query", json!({"queryId": "user-dev"})), Err(NO_SUCH_QUERY.to_string()));
+        assert_eq!(check("query_status", json!({"queryId": "unknown"})), Err(NO_SUCH_QUERY.to_string()));
+    }
+
+    #[test]
+    fn rejects_unknown_tools_and_missing_arguments() {
+        assert!(check("save_settings", json!({})).is_err(), "A tool must be added to the gate on purpose");
+        assert!(check("run_query", json!({"sql": "SELECT 1"})).is_err());
+        assert!(check("run_query", json!({"connection": "nope", "sql": "SELECT 1"})).is_err());
     }
 }

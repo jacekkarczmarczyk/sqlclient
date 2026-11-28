@@ -112,6 +112,7 @@ struct StoredResult {
 struct RunningQuery {
     connection_name: String,
     connection_id: String,
+    source: Source,
     mysql_connection_id: Option<u32>,
     started: Instant,
     rows_fetched: u64,
@@ -380,6 +381,7 @@ impl Engine {
             RunningQuery {
                 connection_name: connection.name.clone(),
                 connection_id: connection.id.clone(),
+                source,
                 mysql_connection_id: None,
                 started: Instant::now(),
                 rows_fetched: 0,
@@ -484,6 +486,11 @@ impl Engine {
             execution_ms,
             fetch_ms,
         })
+    }
+
+    /// Połączenie i źródło zapytania - dla bramki dostępu MCP [bridge.rs:check_access].
+    pub fn query_owner(&self, query_id: &str) -> Option<(String, Source)> {
+        self.running.lock().unwrap().get(query_id).map(|query| (query.connection_id.clone(), query.source))
     }
 
     pub fn status(&self, query_id: &str) -> Result<QueryStatus, String> {
