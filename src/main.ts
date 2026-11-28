@@ -281,7 +281,7 @@ async function openHistoryMenu(anchor: HTMLElement): Promise<void> {
   ]);
 }
 
-const schemaPanel = createSchemaPanel();
+const schemaPanel = createSchemaPanel((table) => void runInNewResultTab(`SELECT * FROM \`${table.replace(/`/g, '``')}\``, `${table}: SELECT *`));
 let schemaVisible = readStorage(SCHEMA_PANEL_KEY) !== '0';
 
 function toggleSchemaPanel(): void {
@@ -600,6 +600,30 @@ async function rerunResult(result: ResultTab): Promise<void> {
   tab.running = false;
   renderAll();
   tab.editor.view.focus();
+  void refreshHistory?.();
+}
+
+/**
+ * Zapytanie spoza edytora (np. dwuklik na tabeli w panelu schematu) w nowej zakładce wyników bieżącej zakładki, na jej
+ * połączeniu; tekst w edytorze się nie zmienia, wyniku skalarnego w edytorze nie ma.
+ */
+async function runInNewResultTab(sql: string, label: string): Promise<void> {
+  const tab = currentTab();
+  if (!tab || tab.running) {
+    return;
+  }
+  if (!tab.connectionId) {
+    toast('Add a connection first');
+    return;
+  }
+  const result = new ResultTab(label, sql, tab.connectionId, null, host);
+  tab.results.push(result);
+  tab.activeResult = tab.results.length - 1;
+  tab.running = true;
+  renderAll();
+  await result.run();
+  tab.running = false;
+  renderAll();
   void refreshHistory?.();
 }
 

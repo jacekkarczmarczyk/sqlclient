@@ -40,7 +40,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   (`show`, `refresh`, `reset`) [schemaPanel.ts].
 - Panel schematu po prawej (przycisk „Schema” w górnym pasku chowa i pokazuje, `localStorage`
   `sql-client.schemaPanel`): tabele połączenia aktywnej zakładki z szacowaną liczbą wierszy; strzałka przy tabeli
-  (tylko ona, nie cały wiersz) rozwija kolumny
+  (tylko ona, nie cały wiersz) rozwija, a dwuklik na wierszu tabeli otwiera nową zakładkę wyników z
+  ``SELECT * FROM `tabela` `` na połączeniu bieżącej zakładki, bez zmiany edytora [main.ts:runInNewResultTab]; rozwinięcie pokazuje kolumny
   (nazwa, PK/UQ/IDX, typ, null; nazwy i typy monospace, nazwy kolumn i indeksów do zaznaczania), indeksy, klucze obce i „Referenced by” - każda sekcja z liczbą pozycji,
   zwijana kliknięciem w nagłówek (stan per tabela, w pamięci; domyślnie rozwinięte tylko kolumny); opisy wczytywane przy pierwszym
   rozwinięciu i trzymane w pamięci per połączenie; szerokość panelu zmieniana myszką za lewą krawędź (200 px - 70%

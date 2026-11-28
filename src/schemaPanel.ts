@@ -32,7 +32,8 @@ function readWidth(): number {
 
 type Loaded<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; value: T };
 
-export function createSchemaPanel(): SchemaPanel {
+/** @param onOpenTable Dwuklik na tabeli - pokazanie jej wierszy (np. SELECT * w nowej zakładce wyników). */
+export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaPanel {
   let connectionId = '';
   const tables = new Map<string, Loaded<SchemaTables>>();
   const descriptions = new Map<string, Loaded<TableDescription>>();
@@ -163,7 +164,15 @@ export function createSchemaPanel(): SchemaPanel {
         render();
       };
       // Rozwijanie tylko strzałką - reszta wiersza zostaje na inne działania (np. dwuklik).
-      list.append(h('div', { class: isOpen ? 'schema-table open' : 'schema-table', title: table.name },
+      list.append(h('div', {
+        class: isOpen ? 'schema-table open' : 'schema-table',
+        title: `${table.name}\n\nDouble-click to show its rows (SELECT *)`,
+        ondblclick: (event: MouseEvent) => {
+          if (!(event.target as HTMLElement).closest('.schema-toggle')) {
+            onOpenTable(table.name);
+          }
+        },
+      },
         h('button', { class: 'schema-toggle', 'aria-label': isOpen ? `Collapse ${table.name}` : `Expand ${table.name}`, 'aria-expanded': isOpen ? 'true' : 'false', onclick: toggle }, isOpen ? '▾' : '▸'),
         h('span', { class: 'schema-table-name' }, table.name),
         table.estimatedRows !== null ? h('span', { class: 'schema-rows', title: 'Estimated rows (table statistics)' }, `~${table.estimatedRows.toLocaleString('en-US')}`) : null));
