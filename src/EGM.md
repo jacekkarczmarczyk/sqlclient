@@ -60,6 +60,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Nazwy zakładek (także z `put-in-editor`) skracane do 60 znaków [main.ts:renameEditorTab].
 - Kliknięcie znacznika maskowania w nagłówku zastępuje bezwarunkową regułę tej tabeli i kolumny: `mask` dla kolumny
   jawnej, `show` dla maskowanej [main.ts:toggleColumnRule].
+- Menu „Copy” jest w linii statusu wyniku z wierszami (nie w pasku z Run) i kopiuje właśnie ten, pokazany wynik
+  [results.ts:renderStatus; main.ts:host.resultActions].
 - Okno „Copy masked” zawsze kopiuje zamaskowane; podgląd do 8 wierszy [dialogs.ts:openMaskedCopyDialog].
 - Formatowanie: dialekt MariaDB, słowa kluczowe, funkcje i typy wielkimi literami, wcięcie 2 spacje; bez
   zaznaczenia cała zakładka; tylko skrótem Ctrl+Shift+F - bez przycisku [format.ts:formatSql;

@@ -8,6 +8,8 @@ export interface ResultHost {
   /** Przełącza regułę maskowania kolumny (tabela, kolumna) po kliknięciu znacznika w nagłówku. */
   toggleColumnRule(table: string, column: string, state: ColumnMaskState): Promise<void>;
   changed(tab: ResultTab): void;
+  /** Przyciski działań na wyniku z wierszami (kopiowanie) - w linii statusu wyniku. */
+  resultActions(tab: ResultTab): HTMLElement;
 }
 
 /** Jedno wykonane zapytanie: stan, postęp i wynik ze stronicowaniem, sortowaniem i zaznaczaniem wierszy. */
@@ -192,6 +194,7 @@ export class ResultTab {
         if (this.selected.size > 0) {
           line.append(h('span', {}, 'selected: ', h('b', {}, String(this.selected.size))));
         }
+        line.append(h('span', { class: 'spacer' }), this.host.resultActions(this));
       } else {
         line.append(h('span', {}, 'affected rows: ', h('b', {}, formatNumber(outcome.affectedRows))));
       }

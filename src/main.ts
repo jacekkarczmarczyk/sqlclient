@@ -65,6 +65,8 @@ const host: ResultHost = {
       }
     }
   },
+  // Kopiowanie dotyczy zawsze wyniku pokazanego w panelu (aktywnego), więc wystarcza jedno menu przenoszone do niego.
+  resultActions: () => menu,
 };
 
 function connectionById(id: string): ConnectionView | undefined {
@@ -322,8 +324,7 @@ function renderToolbar(): void {
     h('button', { class: 'btn', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(true) }, 'EXPLAIN'),
     h('span', { class: 'spacer' }),
     h('span', { class: 'kbd' }, 'Rows per page'),
-    sizeSelect,
-    menu);
+    sizeSelect);
 }
 
 function renderResultTabs(): void {
