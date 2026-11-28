@@ -160,6 +160,12 @@ pub fn copy_text(engine: EngineState<'_>, request: CopyRequest) -> Result<String
     Ok(format_rows(&columns, &rows, &request.format, rules, settings.mask_mode))
 }
 
+/// Reguły domyślne do okna „Add default rules” (użytkownik wybiera, które dodać).
+#[tauri::command]
+pub fn default_mask_rules() -> Vec<crate::masking::MaskRule> {
+    crate::masking::default_rules()
+}
+
 #[tauri::command]
 pub fn get_settings() -> Result<Settings, String> {
     config::load_settings()

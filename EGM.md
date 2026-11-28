@@ -37,8 +37,9 @@ Claude (klient MCP) --stdio--> sql-client.exe --mcp --TCP 127.0.0.1 + token--> a
   dla MCP [src-tauri/src/config.rs].
 - Połączenie tylko do odczytu jest chronione podwójnie: sprawdzenie zapytania przed wysłaniem (`check_read_only`)
   i sesja `READ ONLY` w bazie; dotyczy zapytań z interfejsu i z MCP [src-tauri/src/engine.rs].
-- Reguły i tryb maskowania zmienia tylko użytkownik w aplikacji (`save_settings`); w kodzie nie ma reguł
-  domyślnych; MCP nie ma do nich dostępu,
+- Reguły i tryb maskowania zmienia tylko użytkownik w aplikacji (`save_settings`); maskowane jest tylko to, co
+  wskazują reguły - w kodzie nie ma maskowania bez reguły, a reguły domyślne trafiają do nowej instalacji i okna
+  „Add default rules”, gdzie użytkownik je wybiera; MCP nie ma do nich dostępu,
   a jego wyniki są zawsze maskowane w trybie ścisłym (z wyjątkiem planu `explain`) [src-tauri/src/bridge.rs,
   masking.rs].
 - Dostęp MCP włącza i wyłącza się osobno dla każdego połączenia (`mcp_enabled`) [src-tauri/src/config.rs]; sprawdza

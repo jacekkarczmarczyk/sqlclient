@@ -131,6 +131,63 @@ export async function openConnectionsDialog(onChanged: () => void): Promise<void
   openDialog('Connections', h('div', { class: 'body' }, h('div', { class: 'split' }, sidebar, form)), footer, { wide: true });
 }
 
+/**
+ * Lista kolumn wyniku z checkboxem maskowania (zaznaczony - maskowana) i opisem, skąd stan: reguła, kandydat wykryty po
+ * wartościach albo brak reguły. Zmiana checkboxa zapisuje bezwarunkową regułę tej tabeli i kolumny.
+ */
+async function renderColumnMaskList(container: HTMLElement, tab: ResultTab, toggleColumnRule: (index: number) => Promise<void>, onChanged: () => Promise<void>): Promise<void> {
+  const outcome = tab.status?.outcome;
+  await tab.refreshColumnStates();
+  clear(container);
+  outcome?.columns.forEach((column, index) => {
+    const state = tab.columnStates[index];
+    const reason = state?.reason ?? '';
+    const description = state?.state === 'masked' ? `masked: ${reason}`
+      : state?.state === 'conditional' ? `depends on the row: ${reason}`
+        : state?.state === 'candidate' ? `⚠ not masked - ${reason}`
+          : reason === 'no rule' ? 'not masked (no rule)' : `shown: ${reason}`;
+    // Cały wiersz to <label> - klik w dowolne miejsce przełącza checkbox.
+    container.append(h('label', { class: state?.state === 'candidate' ? 'candidate' : '' },
+      h('input', { type: 'checkbox', checked: state?.state === 'masked' || state?.state === 'conditional', onchange: async () => { await toggleColumnRule(index); await onChanged(); } }),
+      h('span', { class: 'mono' }, column.table ? h('span', { class: 'muted' }, `${column.table}.`) : null, column.name, column.table ? null : h('span', { class: 'muted' }, ' (expression)')),
+      h('span', { class: 'kbd' }, description)));
+  });
+}
+
+/** Maskowanie kolumn wyniku (Configure przy pasku o możliwych danych wrażliwych); zmiany zapisują reguły. */
+export async function openColumnMaskingDialog(tab: ResultTab, toggleColumnRule: (index: number) => Promise<void>): Promise<void> {
+  const columns = h('div', { class: 'cols' });
+  const refresh = (): Promise<void> => renderColumnMaskList(columns, tab, toggleColumnRule, refresh);
+  const body = h('div', { class: 'body' },
+    h('div', { class: 'kbd' }, 'A checked column is masked when copying and in MCP. A change saves a masking rule for this table and column; rules with conditions or patterns are edited in "Masking rules". "Not masked" with ⚠ means the values look like sensitive data (e-mail, IP, PESEL/NIP), but no rule masks the column.'),
+    columns);
+  let close = (): void => {};
+  close = openDialog('Masking of result columns', body, h('div', { class: 'foot' }, h('button', { class: 'btn primary', onclick: () => close() }, 'Close')));
+  await refresh();
+}
+
+/** Wybór reguł domyślnych do dodania (domyślnie wszystkie); reguły już obecne są pominięte. Reguł się tu nie edytuje. */
+export async function openDefaultRulesDialog(existing: MaskRule[], onAdd: (rules: MaskRule[]) => void): Promise<void> {
+  const same = (left: MaskRule, right: MaskRule): boolean =>
+    left.table.toLowerCase() === right.table.toLowerCase() && left.column.toLowerCase() === right.column.toLowerCase()
+    && left.whenColumn.toLowerCase() === right.whenColumn.toLowerCase() && left.whenValue.toLowerCase() === right.whenValue.toLowerCase() && left.action === right.action;
+  const defaults = (await api.defaultMaskRules()).filter((rule) => !existing.some((other) => same(rule, other)));
+  const picked = new Set(defaults.map((_, index) => index));
+  const list = h('div', { class: 'cols' },
+    ...defaults.map((rule, index) => h('label', {},
+      h('input', { type: 'checkbox', checked: true, onchange: (event: Event) => { if ((event.target as HTMLInputElement).checked) picked.add(index); else picked.delete(index); } }),
+      h('span', { class: 'mono' }, rule.column),
+      h('span', { class: 'kbd' }, `${rule.action} in ${rule.table === '*' || rule.table === '' ? 'any table' : rule.table}`))));
+  const body = h('div', { class: 'body' },
+    h('div', { class: 'kbd' }, defaults.length > 0 ? 'Default rules mask columns with typical names of personal data and secrets (* means any text). Checked rules are added to the list; you can change or remove them there.' : 'All default rules are already in the list.'),
+    defaults.length > 0 ? list : null);
+  let close = (): void => {};
+  const footer = h('div', { class: 'foot' },
+    h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+    h('button', { class: 'btn primary', disabled: defaults.length === 0, onclick: () => { onAdd(defaults.filter((_, index) => picked.has(index))); close(); } }, 'Add'));
+  close = openDialog('Add default rules', body, footer);
+}
+
 /** Podgląd i kopiowanie wyniku zamaskowanego; zmiany kolumn zapisują reguły maskowania. */
 export async function openMaskedCopyDialog(tab: ResultTab, toggleColumnRule: (index: number) => Promise<void>): Promise<void> {
   const outcome = tab.status?.outcome;
@@ -144,15 +201,7 @@ export async function openMaskedCopyDialog(tab: ResultTab, toggleColumnRule: (in
   const preview = h('pre', { class: 'preview' });
 
   const refresh = async (): Promise<void> => {
-    await tab.refreshColumnStates();
-    clear(columns);
-    outcome.columns.forEach((column, index) => {
-      const state = tab.columnStates[index];
-      columns.append(h('div', {},
-        h('input', { type: 'checkbox', checked: state?.state !== 'shown', onchange: async () => { await toggleColumnRule(index); await refresh(); } }),
-        h('span', {}, column.name, h('span', { class: 'kbd' }, column.table ? ` ${column.table}` : '')),
-        h('span', { class: 'kbd' }, `${state?.state === 'conditional' ? 'depends on the row: ' : state?.state === 'masked' ? 'masked: ' : ''}${state?.reason ?? ''}`)));
-    });
+    await renderColumnMaskList(columns, tab, toggleColumnRule, refresh);
     const rows = tab.rowsForCopy(scope);
     const text = await api.copyText(tab.resultId!, format, rows ? rows.slice(0, 8) : (tab.page?.rowIndexes ?? []).slice(0, 8), true);
     preview.textContent = text;
@@ -179,7 +228,7 @@ export async function openMaskedCopyDialog(tab: ResultTab, toggleColumnRule: (in
     preview);
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },
-    h('span', { class: 'kbd', style: 'margin-right:auto' }, 'Detected automatically by column names (email, name, nip, pesel, phone, token, password…) and values (e-mail, IP, PESEL, NIP).'),
+    h('span', { class: 'kbd', style: 'margin-right:auto' }, 'Only columns covered by masking rules are masked. ⚠ marks columns whose values look like e-mail, IP, PESEL or NIP but have no rule.'),
     h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
     h('button', { class: 'btn primary', onclick: async () => {
       await writeClipboard(await api.copyText(tab.resultId!, format, tab.rowsForCopy(scope), true));
@@ -203,7 +252,7 @@ export async function openRulesDialog(onSaved: () => void): Promise<void> {
     rules.forEach((rule, index) => {
       table.append(h('tr', {},
         h('td', {}, input(rule, 'table', '* (any)')),
-        h('td', {}, input(rule, 'column', '* (all)')),
+        h('td', {}, input(rule, 'column', '* (all), e.g. *mail*')),
         h('td', {}, input(rule, 'whenColumn', 'e.g. setting_key')),
         h('td', {}, input(rule, 'whenValue', 'value')),
         h('td', {}, h('select', { onchange: (event: Event) => { rule.action = (event.target as HTMLSelectElement).value as MaskRule['action']; } },
@@ -214,9 +263,11 @@ export async function openRulesDialog(onSaved: () => void): Promise<void> {
   };
   render();
   const body = h('div', { class: 'body' },
-    h('div', { class: 'kbd' }, 'The first matching rule wins; rules with a condition are checked before rules without one. Table is the original table name (also when the query uses aliases). When no rule matches, detection by column names and values applies. Rules can only be changed here - MCP has no access to them.'),
+    h('div', { class: 'kbd' }, 'Only these rules mask data - nothing is masked without a rule. The first matching rule wins; rules with a condition are checked before rules without one. Table is the original table name (also when the query uses aliases); in table and column * means any text (e.g. *mail*). Rules can only be changed here - MCP has no access to them.'),
     h('table', { class: 'simple' }, h('thead', {}, h('tr', {}, h('th', {}, 'Table'), h('th', {}, 'Column'), h('th', {}, 'When column'), h('th', {}, '= value'), h('th', {}, 'Action'), h('th', {}, ''))), table),
-    h('div', {}, h('button', { class: 'btn', onclick: () => { rules.push({ table: '', column: '', whenColumn: '', whenValue: '', action: 'mask' }); render(); } }, '+ Add rule')));
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => { rules.push({ table: '', column: '', whenColumn: '', whenValue: '', action: 'mask' }); render(); } }, '+ Add rule'),
+      h('button', { class: 'btn', onclick: () => void openDefaultRulesDialog(rules, (added) => { rules.push(...added.map((rule) => ({ ...rule }))); render(); }) }, 'Add default rules…')));
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },
     h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),

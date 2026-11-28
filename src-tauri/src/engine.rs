@@ -942,12 +942,14 @@ mod tests {
     }
 
     #[test]
-    fn formats_markdown_with_detected_column_masked() {
-        let text = format_rows(&columns(), &rows(), "markdown", Some(&[]), MaskMode::Prefix3);
+    fn formats_markdown_with_column_masked_by_rule() {
+        let text = format_rows(&columns(), &rows(), "markdown", Some(&crate::masking::default_rules()), MaskMode::Prefix3);
         assert_eq!(
             text,
             "| uuid | email | amount |\n|---|---|---|\n| 11111111-aaaa-11f1-8000-000000000001 | ann***@exa*** | 123000 |\n"
         );
+        let without_rules = format_rows(&columns(), &rows(), "markdown", Some(&[]), MaskMode::Prefix3);
+        assert!(without_rules.contains("anna.przyklad@example.pl"), "Without a rule nothing is masked");
     }
 
     #[test]

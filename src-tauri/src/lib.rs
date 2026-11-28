@@ -41,6 +41,7 @@ pub fn run() {
             commands::column_states,
             commands::copy_text,
             commands::get_settings,
+            commands::default_mask_rules,
             commands::save_settings,
             commands::history,
             commands::clear_history,

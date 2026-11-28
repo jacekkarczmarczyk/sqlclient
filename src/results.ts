@@ -12,6 +12,8 @@ export interface ResultHost {
   changed(tab: ResultTab): void;
   /** Przyciski działań na zakończonym wyniku (ponowne wykonanie, kopiowanie) - na końcu linii statusu wyniku. */
   resultActions(tab: ResultTab): HTMLElement[];
+  /** Okno maskowania kolumn wyniku (Configure przy pasku o możliwych danych wrażliwych). */
+  configureMasking(tab: ResultTab): void;
 }
 
 /** Znacznik sortowania kolumny: dwa trójkąty jeden nad drugim, jaśniejszy wskazuje kierunek; bez sortowania oba przygaszone. */
@@ -353,6 +355,14 @@ export class ResultTab {
     }
     const outcome = this.stale ?? this.status?.outcome;
     if (this.page && outcome) {
+      const candidates = this.stale ? [] : outcome.columns.filter((_, index) => this.columnStates[index]?.state === 'candidate').map((column) => column.name);
+      if (candidates.length > 0) {
+        // Wartości wyglądają na dane wrażliwe, a żadna reguła ich nie maskuje - decyzja należy do użytkownika.
+        container.append(h('div', { class: 'mask-candidates' },
+          h('span', {}, '⚠ Possible sensitive data, not masked by any rule: ', h('b', {}, candidates.join(', '))),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn', onclick: () => this.host.configureMasking(this) }, 'Configure…')));
+      }
       const table = [this.renderGrid(outcome), this.renderPager()];
       container.append(...(this.stale ? [h('div', { class: 'stale', title: 'Running the query again…' }, ...table)] : table));
       // Po wstawieniu do dokumentu - dopiero wtedy przewinięcie działa.
@@ -432,10 +442,11 @@ export class ResultTab {
       const sortIndex = this.sort.findIndex((key) => key.column === index);
       const sortKey = sortIndex >= 0 ? this.sort[sortIndex] : null;
       const state = this.columnStates[index];
-      const badgeText = state?.state === 'masked' ? '🔒 masked' : state?.state === 'conditional' ? '🔒 conditional' : '🔓';
+      const badgeText = state?.state === 'masked' ? '🔒 masked' : state?.state === 'conditional' ? '🔒 conditional' : state?.state === 'candidate' ? '⚠ not masked' : '🔓';
+      const unmasked = state?.state === 'shown' || state?.state === 'candidate';
       const badge = h('span', {
         class: `mask ${state?.state ?? 'shown'}`,
-        title: `${state?.reason ?? ''} - click to ${state?.state === 'shown' ? 'mask' : 'show'} this column when copying and in MCP`,
+        title: `${state?.reason ?? ''} - click to ${unmasked ? 'mask' : 'show'} this column when copying and in MCP`,
         onclick: (event: Event) => {
           event.stopPropagation();
           if (state) {

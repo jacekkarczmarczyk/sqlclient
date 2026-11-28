@@ -46,10 +46,12 @@ Hasło jest w `test-db/docker-compose.yml` (dotyczy tylko tej lokalnej bazy).
   kolei, każde z własną zakładką wyniku (błąd przerywa kolejne).
 - **Wyniki**: do 100 000 wierszy w pamięci, stronicowanie, sortowanie po kolumnach (Ctrl - kilka), zaznaczanie
   wierszy.
-- **Maskowanie** przy „Copy masked” i w MCP: reguły (tabela, kolumna, opcjonalny warunek
-  „kolumna = wartość”, maskuj / jawnie) definiowane przez użytkownika w aplikacji i zapisywane w
-  `%APPDATA%\sql-client\settings.json` (domyślnie brak reguł), a bez pasującej reguły - wykrywanie po nazwach kolumn
-  i wartościach (e-mail, IP, PESEL, NIP). W MCP dodatkowo maskowany jest tekst wolny.
+- **Maskowanie** przy „Copy masked” i w MCP - tylko z reguł (tabela, kolumna - z `*` jako dowolnym tekstem,
+  np. `*mail*` - opcjonalny warunek „kolumna = wartość”, maskuj / jawnie) definiowanych przez użytkownika w aplikacji
+  i zapisywanych w `%APPDATA%\sql-client\settings.json`. Nowa instalacja dostaje reguły domyślne; w istniejącej
+  dodaje je „Add default rules…” w oknie Masking rules (z wyborem). Kolumny bez reguły, których wartości wyglądają
+  na e-mail, IP, PESEL albo NIP, nie są maskowane - wynik pokazuje pasek z ostrzeżeniem i „Configure…”. W MCP
+  dodatkowo maskowany jest tekst wolny.
 - **Historia** w `%APPDATA%\sql-client\history.jsonl`: zapytania Claude zawsze, Twoje tylko po włączeniu
   „Save my queries” (strzałka przy History; domyślnie wyłączone). Tam też „Clear…” - czyszczenie wybranych wpisów,
   tylko z aplikacji.

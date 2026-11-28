@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event';
 import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings } from './api';
-import { maybeAskInstall, openClearHistoryDialog, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
+import { maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
 import { append, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
@@ -70,7 +70,14 @@ const host: ResultHost = {
     h('button', { class: 'btn icon-btn', title: 'Run the same query again on the same connection, in this tab', onclick: () => void rerunResult(result) }, icons.refresh(), 'Run again'),
     ...(result.resultId ? [copyButton] : []),
   ],
+  configureMasking: (result) => void openColumnMaskingDialog(result, (index) => toggleResultColumnRule(result, index)),
 };
+
+/** Przełącza regułę kolumny wyniku o danym indeksie (okna maskowania i kopiowania zamaskowanego). */
+function toggleResultColumnRule(result: ResultTab, index: number): Promise<void> {
+  const column = result.status!.outcome!.columns[index];
+  return toggleColumnRule(column.table, column.name, result.columnStates[index]);
+}
 
 function connectionById(id: string): ConnectionView | undefined {
   return connections.find((connection) => connection.id === id);
@@ -372,10 +379,7 @@ function openCopyMenu(anchor: HTMLElement): void {
       action: () => {
         const result = currentResult();
         if (result) {
-          void openMaskedCopyDialog(result, (index) => {
-            const column = result.status!.outcome!.columns[index];
-            return toggleColumnRule(column.table, column.name, result.columnStates[index]);
-          });
+          void openMaskedCopyDialog(result, (index) => toggleResultColumnRule(result, index));
         }
       },
     },
@@ -639,7 +643,8 @@ async function toggleColumnRule(table: string, column: string, state: ColumnMask
   const sameColumn = (rule: { table: string; column: string; whenColumn: string }) =>
     rule.whenColumn === '' && rule.table.toLowerCase() === table.toLowerCase() && rule.column.toLowerCase() === column.toLowerCase();
   const rules = settings.maskRules.filter((rule) => !sameColumn(rule));
-  rules.push({ table, column, whenColumn: '', whenValue: '', action: state.state === 'shown' ? 'mask' : 'show' });
+  // Kolumna jawna (bez reguły, regułą albo kandydat) dostaje regułę `mask`, maskowana - `show`.
+  rules.push({ table, column, whenColumn: '', whenValue: '', action: state.state === 'shown' || state.state === 'candidate' ? 'mask' : 'show' });
   await api.saveSettings({ ...settings, maskRules: rules });
   await refreshAllColumnStates();
 }

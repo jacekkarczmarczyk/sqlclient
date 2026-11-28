@@ -62,7 +62,8 @@ export interface SortKey {
 }
 
 export interface ColumnMaskState {
-  state: 'masked' | 'conditional' | 'shown';
+  /** `candidate` - bez reguły (jawna), ale wartości wyglądają na dane wrażliwe. */
+  state: 'masked' | 'conditional' | 'shown' | 'candidate';
   reason: string;
 }
 
@@ -146,6 +147,7 @@ export const api = {
   copyText: (resultId: string, format: CopyFormat, rowIndexes: number[] | null, masked: boolean) =>
     invoke<string>('copy_text', { request: { resultId, format, rowIndexes, masked } }),
   getSettings: () => invoke<Settings>('get_settings'),
+  defaultMaskRules: () => invoke<MaskRule[]>('default_mask_rules'),
   saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
   history: () => invoke<HistoryEntry[]>('history'),
   clearHistory: (user: boolean, claude: boolean) => invoke<void>('clear_history', { user, claude }),

@@ -12,9 +12,10 @@ mostem TCP.
 
 - `main` - z argumentem `--mcp` uruchamia `mcp::run()` (serwer MCP na stdio), w przeciwnym razie okno aplikacji
   `run()` [main.rs:main].
-- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 24 komendy Tauri: `list_connections`, `save_connection`,
+- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 25 komend Tauri: `list_connections`, `save_connection`,
   `delete_connection`, `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`,
-  `get_page`, `open_table`, `count_table_rows`, `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`,
+  `get_page`, `open_table`, `count_table_rows`, `release_result`, `column_states`, `copy_text`, `get_settings`,
+  `default_mask_rules`, `save_settings`, `history`,
   `clear_history`, `schema_completion`, `describe_schema`, `install_status`, `install_app`, `uninstall_app`,
   `mcp_info` [lib.rs:run; commands.rs].
 - `describe_schema` (komenda dla panelu schematu i narzędzie MCP, ta sama logika): bez tabeli - tabele bazy z
@@ -30,7 +31,7 @@ mostem TCP.
   `compare` i własną serializacją [cell.rs].
 - `check_read_only`, `first_word` [sql_guard.rs].
 - `MaskMode` (`Prefix3`, `Placeholder`, `Hash`), `MaskRule`, `RuleAction`, `MaskPlan`
-  (`is_masked`, `cell_text`, `column_state`), `ColumnRef`, `ColumnMaskState`, `is_sensitive_column_name`,
+  (`is_masked`, `cell_text`, `column_state`), `ColumnRef`, `ColumnMaskState`, `glob_matches`, `default_rules`,
   `sensitive_value_kind`, `mask_value`, `is_safe_for_mcp` [masking.rs].
 - `Connection`, `ConnectionSummary`, `Settings`, `app_dir`, `load/save_connections`, `load/save_settings`,
   `set/get/has/delete_password`, `parse_option_file`, `connections_from_option_file` [config.rs].
@@ -79,15 +80,18 @@ mostem TCP.
   remisy [cell.rs:compare; engine.rs:page].
 - Konwersja wartości według typu kolumny: liczby całkowite (`Int`/`UInt` wg flagi UNSIGNED), `DECIMAL` jako tekst,
   daty i czasy jako tekst ISO, kolumny binarne jako tekst UTF-8 albo `Bytes(rozmiar)` [engine.rs:to_cell].
-- Maskowanie: decyduje pierwsza pasująca reguła (tabela - oryginalna nazwa z metadanych, `*` = dowolna; kolumna,
-  `*` = wszystkie); reguły z warunkiem „kolumna = wartość” przed regułami bez warunku; reguła `Mask`, której
-  warunku nie da się sprawdzić (brak kolumny w wyniku), maskuje, a `Show` jest pomijana; bez pasującej reguły -
-  wykrywanie po nazwie kolumny (`is_sensitive_column_name`) i wartościach w pierwszych 500 wierszach
-  (`sensitive_value_kind`: e-mail, IPv4, PESEL/NIP) [masking.rs:MaskPlan].
+- Maskowanie wyłącznie z reguł: decyduje pierwsza pasująca reguła (tabela - oryginalna nazwa z metadanych, kolumna;
+  obie jako wzorzec z `*` = dowolny ciąg, bez rozróżniania wielkości liter, bez `*` - dokładna nazwa); reguły
+  z warunkiem „kolumna = wartość” przed regułami bez warunku; reguła `Mask`, której warunku nie da się sprawdzić
+  (brak kolumny w wyniku), maskuje, a `Show` jest pomijana; kolumna bez reguły jest jawna - jeśli jej wartości
+  w pierwszych 500 wierszach wyglądają na dane wrażliwe (`sensitive_value_kind`: e-mail, IPv4, PESEL/NIP), ma stan
+  `candidate`, ale nie jest maskowana [masking.rs:MaskPlan, glob_matches].
 - Tryb MCP (`strict`): dodatkowo maskowany jest każdy tekst jawny tylko domyślnie, który nie jest UUID-em, datą,
   wartością enuma ani liczbą; kolumna jawna wprost z reguły `Show` zostaje jawna [masking.rs:cell_text].
-- Reguły maskowania definiuje wyłącznie użytkownik (`settings.json`, pole `maskRules`); w kodzie nie ma reguł
-  domyślnych - bez zapisanych reguł działa tylko wykrywanie [config.rs:Settings].
+- Reguły maskowania definiuje wyłącznie użytkownik (`settings.json`, pole `maskRules`); w kodzie nie ma maskowania
+  bez reguły. Reguły domyślne (`default_rules`: `*` w każdej tabeli, kolumny `*mail*`, `*password*`, `*token*`…
+  oraz nazwy `name`, `nip`, `username`, `login`…) dostaje nowa instalacja (brak `settings.json`) i proponuje komenda
+  `default_mask_rules` - użytkownik może je zmienić albo usunąć [masking.rs:default_rules; config.rs:load_settings].
 - MCP nie zmienia ustawień, reguł, trybu maskowania ani połączeń - most udostępnia tylko 7 narzędzi, a ich schematy
   nie mają opcji maskowania [bridge.rs:handle_tool; mcp.rs:tools].
 - Odpowiedź MCP zawiera najwyżej `MCP_ROW_LIMIT` = 200 wierszy; `run_query` i `query_status` - zamaskowane,

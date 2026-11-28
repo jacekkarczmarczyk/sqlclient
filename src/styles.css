@@ -183,6 +183,10 @@ table.grid { border-collapse: collapse; font: 12.5px var(--mono); }
 .grid th .mask { margin-left: 6px; font-size: 11px; padding: 0 5px; border-radius: 3px; background: #4a3b12; color: var(--mask); cursor: pointer; }
 .grid th .mask.conditional { background: #3b3312; }
 .grid th .mask.shown { background: transparent; color: var(--muted); border: 1px dashed var(--border); }
+.grid th .mask.candidate { background: transparent; color: var(--warn); border: 1px dashed var(--warn); }
+.mask-candidates { display: flex; align-items: center; gap: 10px; flex-shrink: 0; padding: 5px 12px; background: rgba(229,165,10,.10); border-bottom: 1px solid rgba(229,165,10,.35); color: #f3cf7a; white-space: nowrap; overflow: hidden; }
+.mask-candidates > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.mask-candidates b { color: var(--text); font-weight: 600; }
 .grid td.rn { color: #5a5d63; text-align: right; background: var(--panel); position: sticky; left: 0; }
 .grid td.n { color: var(--num); text-align: right; }
 .grid td.null { color: var(--muted); font-style: italic; }
@@ -206,8 +210,12 @@ table.grid { border-collapse: collapse; font: 12.5px var(--mono); }
 pre.preview { margin: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font: 12px var(--mono); overflow: auto; max-height: 260px; }
 
 .cols { border: 1px solid var(--border); border-radius: 6px; }
-.cols > div { display: grid; grid-template-columns: 26px minmax(140px, 220px) 1fr; padding: 5px 10px; border-bottom: 1px solid #333538; align-items: center; }
-.cols > div:last-child { border-bottom: 0; }
+.cols > div, .cols > label { display: grid; grid-template-columns: 26px minmax(140px, 260px) 1fr; padding: 5px 10px; border-bottom: 1px solid #333538; align-items: center; }
+.cols > label { cursor: pointer; color: var(--text); }
+.cols > label:hover { background: rgba(255,255,255,.04); }
+.cols > div:last-child, .cols > label:last-child { border-bottom: 0; }
+.cols > .candidate .kbd:last-child { color: #f3cf7a; }
+.cols .mono { font-family: var(--mono); font-size: 12px; }
 
 .split { display: grid; grid-template-columns: 240px 1fr; gap: 0; min-height: 380px; }
 .sidebar { border-right: 1px solid var(--border); }

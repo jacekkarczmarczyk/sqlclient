@@ -1,12 +1,13 @@
 //! Wykrywanie i maskowanie danych wrażliwych w wynikach zapytań.
 //!
-//! O maskowaniu komórki decyduje pierwsza pasująca reguła użytkownika (tabela, kolumna, opcjonalny warunek
-//! „inna kolumna = wartość”, działanie maskuj / jawnie); reguły z warunkiem są sprawdzane przed regułami bez
-//! warunku. Gdy żadna reguła nie pasuje, kolumna jest maskowana, jeśli jej nazwa albo wartości wyglądają na dane
-//! wrażliwe.
+//! O maskowaniu komórki decyduje wyłącznie pierwsza pasująca reguła użytkownika (tabela, kolumna - z `*` jako
+//! dowolnym ciągiem, opcjonalny warunek „inna kolumna = wartość”, działanie maskuj / jawnie); reguły z warunkiem są
+//! sprawdzane przed regułami bez warunku. W kodzie nie ma maskowania bez reguły: kolumna bez reguły, której wartości
+//! wyglądają na dane wrażliwe, jest tylko kandydatem pokazywanym użytkownikowi. Reguły domyślne (`default_rules`)
+//! trafiają do ustawień nowej instalacji i do okna „Add default rules”, skąd użytkownik je wybiera.
 //!
 //! Dwa poziomy:
-//! - kopiowanie przez użytkownika: maskowane są komórki wskazane przez reguły i wykrywanie, reszta jawnie;
+//! - kopiowanie przez użytkownika: maskowane są komórki wskazane przez reguły, reszta jawnie;
 //! - wyniki dla MCP: dodatkowo maskowany jest każdy tekst, który nie jest UUID-em, liczbą, datą ani wartością enuma,
 //!   chyba że reguła użytkownika wprost każe pokazać kolumnę.
 
@@ -39,9 +40,9 @@ pub enum RuleAction {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MaskRule {
-    /// Oryginalna nazwa tabeli; pusta albo `*` - dowolna tabela.
+    /// Oryginalna nazwa tabeli albo wzorzec z `*` (dowolny ciąg); pusta albo `*` - dowolna tabela.
     pub table: String,
-    /// Nazwa kolumny; `*` - każda kolumna tabeli.
+    /// Nazwa kolumny albo wzorzec z `*` (np. `*mail*`); `*` - każda kolumna tabeli.
     pub column: String,
     /// Kolumna warunku w tym samym wyniku; pusta - reguła bez warunku.
     #[serde(default)]
@@ -58,9 +59,8 @@ impl MaskRule {
     }
 
     fn matches_column(&self, column: &ColumnRef) -> bool {
-        let table_matches = self.table.is_empty() || self.table == "*" || self.table.eq_ignore_ascii_case(&column.table);
-        let column_matches = self.column == "*" || self.column.eq_ignore_ascii_case(&column.name);
-        table_matches && column_matches
+        let table_matches = self.table.is_empty() || glob_matches(&self.table, &column.table);
+        table_matches && glob_matches(&self.column, &column.name)
     }
 
     fn describe(&self) -> String {
@@ -81,19 +81,55 @@ pub struct ColumnRef {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnMaskState {
-    /// "masked", "conditional", "shown"
+    /// "masked", "conditional", "shown" (regułą albo bez reguły), "candidate" - bez reguły, a wartości wyglądają na
+    /// dane wrażliwe (nie jest maskowana, dopóki użytkownik nie doda reguły).
     pub state: String,
     pub reason: String,
 }
 
-const SENSITIVE_NAME_PARTS: [&str; 12] = [
-    "email", "mail", "password", "passwd", "secret", "token", "pesel", "phone", "telefon", "address", "fullname",
-    "iban",
+/// Wzorzec nazwy (`*` - dowolny ciąg, także pusty) bez rozróżniania wielkości liter; bez `*` - dokładna nazwa.
+pub fn glob_matches(pattern: &str, text: &str) -> bool {
+    let pattern = pattern.to_lowercase();
+    let text = text.to_lowercase();
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return pattern == text;
+    }
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !text.starts_with(first) || !text[first.len()..].ends_with(last) || text.len() < first.len() + last.len() {
+        return false;
+    }
+    let mut rest = &text[first.len()..text.len() - last.len()];
+    for part in &parts[1..parts.len() - 1] {
+        match rest.find(part) {
+            Some(position) => rest = &rest[position + part.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+/// Fragmenty nazw kolumn z danymi wrażliwymi - w regułach domyślnych jako `*fragment*`.
+const DEFAULT_NAME_PARTS: [&str; 11] =
+    ["mail", "password", "passwd", "secret", "token", "pesel", "phone", "telefon", "address", "fullname", "iban"];
+/// Dokładne nazwy kolumn z danymi osobowymi - w regułach domyślnych.
+const DEFAULT_NAMES: [&str; 13] = [
+    "name", "short_name", "first_name", "last_name", "firstname", "lastname", "surname", "nip", "ip", "street", "city",
+    "username", "login",
 ];
-const SENSITIVE_NAMES: [&str; 14] = [
-    "name", "short_name", "first_name", "last_name", "firstname", "lastname", "surname", "nip", "ip", "ip_address",
-    "street", "city", "username", "login",
-];
+
+/// Reguły domyślne (maskowanie kolumn o typowych nazwach danych wrażliwych w każdej tabeli): wpisywane do ustawień
+/// nowej instalacji i proponowane w oknie „Add default rules”; użytkownik może je zmienić albo usunąć.
+pub fn default_rules() -> Vec<MaskRule> {
+    let mask = |column: String| MaskRule { table: "*".to_string(), column, when_column: String::new(), when_value: String::new(), action: RuleAction::Mask };
+    DEFAULT_NAME_PARTS
+        .iter()
+        .map(|part| format!("*{part}*"))
+        .chain(DEFAULT_NAMES.iter().map(|name| name.to_string()))
+        .chain(["*setting*_json".to_string(), "*config*_json".to_string()])
+        .map(mask)
+        .collect()
+}
 
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^@\s]+@[^@\s]+\.[^@\s]+$").unwrap());
 static IPV4: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{1,3}(\.\d{1,3}){3}$").unwrap());
@@ -104,14 +140,6 @@ static UUID: LazyLock<Regex> =
 static ENUM_VALUE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9_]{0,63}$").unwrap());
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^-?\d{1,9}(\.\d+)?$").unwrap());
 static DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$").unwrap());
-
-/// Czy nazwa kolumny wskazuje na dane wrażliwe (sekret albo dane osobowe).
-pub fn is_sensitive_column_name(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    SENSITIVE_NAMES.contains(&lower.as_str())
-        || SENSITIVE_NAME_PARTS.iter().any(|part| lower.contains(part))
-        || (lower.ends_with("_json") && (lower.contains("setting") || lower.contains("config")))
-}
 
 /// Rodzaj wrażliwej wartości wykrytej po jej postaci, np. "e-mail".
 pub fn sensitive_value_kind(value: &str) -> Option<&'static str> {
@@ -140,8 +168,8 @@ enum Decision {
 pub struct MaskPlan {
     /// Reguły pasujące do kolumny (najpierw z warunkiem) z indeksem kolumny warunku.
     column_rules: Vec<Vec<(MaskRule, Option<usize>)>>,
-    /// Powód maskowania z wykrywania, gdy żadna reguła nie pasuje.
-    detected: Vec<Option<String>>,
+    /// Kolumny bez reguły, których wartości wyglądają na dane wrażliwe (powód) - tylko do pokazania jako kandydat.
+    candidates: Vec<Option<String>>,
 }
 
 impl MaskPlan {
@@ -164,13 +192,8 @@ impl MaskPlan {
                 matching
             })
             .collect();
-        let detected = columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                if is_sensitive_column_name(&column.name) {
-                    return Some(format!("column name \"{}\"", column.name));
-                }
+        let candidates = (0..columns.len())
+            .map(|index| {
                 rows.iter()
                     .take(500)
                     .find_map(|row| match row.get(index) {
@@ -180,7 +203,7 @@ impl MaskPlan {
                     .map(|kind| format!("values look like: {kind}"))
             })
             .collect();
-        MaskPlan { column_rules, detected }
+        MaskPlan { column_rules, candidates }
     }
 
     fn decide(&self, row: &[Cell], column: usize) -> Decision {
@@ -200,11 +223,8 @@ impl MaskPlan {
                 RuleAction::Show => Decision::Show { explicit: true },
             };
         }
-        if self.detected[column].is_some() {
-            Decision::Mask
-        } else {
-            Decision::Show { explicit: false }
-        }
+        // Bez reguły kolumna jest jawna - także kandydat wykryty po wartościach (decyduje użytkownik, dodając regułę).
+        Decision::Show { explicit: false }
     }
 
     /// Czy komórka wiersza w danej kolumnie ma być maskowana w całości.
@@ -239,9 +259,9 @@ impl MaskPlan {
         if let Some((rule, _)) = rules.first() {
             return ColumnMaskState { state: "conditional".to_string(), reason: format!("rule {}", rule.describe()) };
         }
-        match &self.detected[column] {
-            Some(reason) => ColumnMaskState { state: "masked".to_string(), reason: reason.clone() },
-            None => ColumnMaskState { state: "shown".to_string(), reason: "shown".to_string() },
+        match &self.candidates[column] {
+            Some(reason) => ColumnMaskState { state: "candidate".to_string(), reason: format!("no rule; {reason}") },
+            None => ColumnMaskState { state: "shown".to_string(), reason: "no rule".to_string() },
         }
     }
 }
@@ -296,12 +316,26 @@ mod tests {
     }
 
     #[test]
-    fn detects_sensitive_column_names() {
-        for name in ["email", "user_email", "fullname", "first_name", "NIP", "pesel", "api_token", "ui_settings_json", "phone_number"] {
-            assert!(is_sensitive_column_name(name), "Column {name} should be sensitive");
+    fn matches_glob_patterns_case_insensitively() {
+        assert!(glob_matches("*mail*", "User_Email"));
+        assert!(glob_matches("*mail*", "mail"));
+        assert!(glob_matches("*setting*_json", "ui_settings_json"));
+        assert!(glob_matches("*", "anything"));
+        assert!(glob_matches("login", "LOGIN"));
+        assert!(!glob_matches("login", "login_count"), "Without * the name must match exactly");
+        assert!(!glob_matches("*setting*_json", "settings"));
+        assert!(!glob_matches("a*a", "a"));
+    }
+
+    #[test]
+    fn default_rules_cover_former_name_detection() {
+        let rules = default_rules();
+        let masked = |name: &str| rules.iter().any(|rule| rule.action == RuleAction::Mask && rule.matches_column(&column("any", name)));
+        for name in ["email", "user_email", "fullname", "first_name", "NIP", "pesel", "api_token", "ui_settings_json", "phone_number", "username", "login"] {
+            assert!(masked(name), "Default rules should mask {name}");
         }
         for name in ["uuid", "customer_uuid", "total_amount", "order_date", "order_status", "status"] {
-            assert!(!is_sensitive_column_name(name), "Column {name} should not be sensitive");
+            assert!(!masked(name), "Default rules should not mask {name}");
         }
     }
 
@@ -316,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn masks_columns_detected_by_name_and_values() {
+    fn masks_only_by_rules_and_marks_value_candidates() {
         let columns = vec![column("t", "uuid"), column("t", "contact"), column("t", "email")];
         let rows = vec![vec![
             Cell::Text("11111111-aaaa-11f1-8000-000000000001".into()),
@@ -325,20 +359,28 @@ mod tests {
         ]];
         let plan = MaskPlan::new(&columns, &rows, &[]);
 
-        assert!(!plan.is_masked(&rows[0], 0));
-        assert!(plan.is_masked(&rows[0], 1), "Column with e-mail values should be masked");
-        assert!(plan.is_masked(&rows[0], 2), "Column named email should be masked");
+        assert!(!plan.is_masked(&rows[0], 1), "Without a rule nothing is masked, even e-mail values");
+        assert!(!plan.is_masked(&rows[0], 2), "Without a rule a column named email is not masked");
+        assert_eq!(plan.column_state(0).state, "shown");
+        assert_eq!(plan.column_state(1).state, "candidate", "E-mail values make the column a candidate");
+        assert!(plan.column_state(1).reason.contains("e-mail"));
     }
 
     #[test]
-    fn rule_without_condition_overrides_detection() {
-        let columns = vec![column("users", "email"), column("notes", "body")];
-        let rows = vec![vec![Cell::Text("x@example.pl".into()), Cell::Text("tekst".into())]];
-        let rules = vec![rule("users", "email", None, RuleAction::Show), rule("notes", "*", None, RuleAction::Mask)];
+    fn rules_with_patterns_mask_and_show() {
+        let columns = vec![column("users", "email"), column("notes", "body"), column("users", "backup_mail")];
+        let rows = vec![vec![Cell::Text("x@example.pl".into()), Cell::Text("tekst".into()), Cell::Text("y@example.pl".into())]];
+        let rules = vec![
+            rule("users", "email", None, RuleAction::Show),
+            rule("notes", "*", None, RuleAction::Mask),
+            rule("*", "*mail*", None, RuleAction::Mask),
+        ];
         let plan = MaskPlan::new(&columns, &rows, &rules);
 
-        assert!(!plan.is_masked(&rows[0], 0), "Show rule should override name detection");
+        assert!(!plan.is_masked(&rows[0], 0), "The first matching rule wins (show)");
         assert!(plan.is_masked(&rows[0], 1), "Wildcard column rule should mask every column of the table");
+        assert!(plan.is_masked(&rows[0], 2), "Pattern *mail* should match backup_mail");
+        assert_eq!(plan.column_state(0).state, "shown", "A column shown by a rule is not a candidate");
     }
 
     fn mask_setting_values() -> MaskRule {

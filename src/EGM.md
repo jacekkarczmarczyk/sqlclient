@@ -27,7 +27,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   zmiana nazwy [main.ts:openTabMenu]; to samo menu i dwuklik mają zakładki wyników, z zamykaniem zablokowanym
   w trakcie wykonywania [main.ts:openTabsMenu, closeResultTabs, renameResultTab].
 - Okna: `openConnectionsDialog`, `openMaskedCopyDialog`, `openRulesDialog`, `openHistoryDialog`,
-  `openClearHistoryDialog`, `openMcpDialog`, `maybeAskInstall` [dialogs.ts].
+  `openClearHistoryDialog`, `openColumnMaskingDialog`, `openDefaultRulesDialog`, `openMcpDialog`, `maybeAskInstall`
+  [dialogs.ts].
 - History w górnym pasku to split button: przycisk otwiera okno historii, strzałka - menu z przełącznikiem
   „Save my queries” (`Settings.saveUserHistory`, domyślnie wyłączony) i „Clear…” (okno z wyborem: moje zapytania,
   zapytania MCP) [main.ts:openHistoryMenu; dialogs.ts:openClearHistoryDialog].
@@ -128,6 +129,13 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   [main.ts:rerunResult; results.ts:ResultTab.run, render].
 - Linia statusu wyniku ma stałą wysokość (bez zawijania); treść błędu jest pod nią, w miejscu tabeli
   [results.ts:renderStatus, render; styles.css:.status, .result-error].
+- Wynik z kolumnami bez reguły, których wartości wyglądają na dane wrażliwe (stan `candidate`, znacznik „⚠ not
+  masked”), ma nad tabelą pasek z ich nazwami i „Configure…” - okno z checkboxem dla każdej kolumny i opisem stanu
+  (maskowana regułą, zależna od wiersza, jawna regułą, bez reguły, kandydat); zmiana zapisuje bezwarunkową regułę
+  [results.ts:render; dialogs.ts:openColumnMaskingDialog, renderColumnMaskList; main.ts:toggleColumnRule].
+- Okno Masking rules: „Add default rules…” pokazuje reguły domyślne, których jeszcze nie ma, z checkboxami (domyślnie
+  wszystkie) i dopisuje zaznaczone do listy (zapis przyciskiem Save); w tym oknie reguł się nie edytuje
+  [dialogs.ts:openDefaultRulesDialog].
 - Menu „Copy” jest w linii statusu wyniku z wierszami (nie w pasku z Run) i kopiuje właśnie ten, pokazany wynik
   [results.ts:renderStatus; main.ts:host.resultActions, openCopyMenu]; przy wyniku EXPLAIN/ANALYZE menu ma na górze
   „Copy plan (JSON)” - sformatowany JSON planu [results.ts:planJson].

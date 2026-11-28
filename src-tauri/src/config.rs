@@ -1,7 +1,7 @@
 //! Konfiguracja połączeń i ustawień w `%APPDATA%\sql-client`. Hasła są w Menedżerze poświadczeń Windows,
 //! nigdy w plikach JSON ani w odpowiedziach dla interfejsu i MCP.
 
-use crate::masking::{MaskMode, MaskRule};
+use crate::masking::{default_rules, MaskMode, MaskRule};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -34,8 +34,8 @@ pub struct ConnectionSummary {
     pub mcp_enabled: bool,
 }
 
-/// Ustawienia zmieniane tylko w aplikacji (MCP ich nie zmienia). Reguły maskowania definiuje użytkownik - domyślnie
-/// lista jest pusta i działa tylko wykrywanie po nazwach kolumn i wartościach.
+/// Ustawienia zmieniane tylko w aplikacji (MCP ich nie zmienia). Reguły maskowania definiuje użytkownik; nowa
+/// instalacja startuje z regułami domyślnymi (`masking::default_rules`), które może zmienić albo usunąć.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -80,8 +80,14 @@ pub fn save_connections(connections: &[Connection]) -> Result<(), String> {
     write_json(&app_dir().join("connections.json"), &connections)
 }
 
+/// Ustawienia; nowa instalacja (bez `settings.json`) dostaje reguły domyślne - zapisane przy pierwszym zapisie
+/// ustawień, potem zmienia je już tylko użytkownik.
 pub fn load_settings() -> Result<Settings, String> {
-    read_json(&app_dir().join("settings.json"))
+    let path = app_dir().join("settings.json");
+    if !path.exists() {
+        return Ok(Settings { mask_rules: default_rules(), ..Settings::default() });
+    }
+    read_json(&path)
 }
 
 pub fn save_settings(settings: &Settings) -> Result<(), String> {
