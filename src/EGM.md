@@ -19,7 +19,10 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   (`{sql, connectionId, title}`) i `history-changed` [main.ts:start].
 - Skróty: Ctrl+Enter - uruchom, Ctrl+Shift+Enter - uruchom z wynikami w nowych zakładkach, Ctrl+Shift+E -
   EXPLAIN, Ctrl+Shift+F - formatuj [editor.ts:createEditor];
-  Ctrl+Shift+C - kopiuj zamaskowany Markdown aktywnego wyniku; Ctrl+Shift+F także poza edytorem [main.ts:start].
+  Ctrl+Shift+C - kopiuj zamaskowany Markdown aktywnego wyniku; Ctrl+Shift+F także poza edytorem; Ctrl+Shift+T - nowa
+  zakładka SQL, Ctrl+W - zamknięcie aktywnej (poza oknami dialogowymi) [main.ts:start].
+- Środkowy klik zamyka zakładkę SQL i zakładkę wyniku (wyniku - nie w trakcie wykonywania)
+  [main.ts:middleClickClose, renderEditorTabs, renderResultTabs].
 - Menu zakładki (prawy przycisk): Rename…, Close, Close Others, Close Tabs to the Left/Right, Close All; dwuklik -
   zmiana nazwy [main.ts:openTabMenu]; to samo menu i dwuklik mają zakładki wyników, z zamykaniem zablokowanym
   w trakcie wykonywania [main.ts:openTabsMenu, closeResultTabs, renameResultTab].

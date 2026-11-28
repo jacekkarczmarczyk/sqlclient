@@ -138,13 +138,16 @@ async function renameEditorTab(index: number): Promise<void> {
   }
 }
 
-/** Menu zakładki (edytora albo wyniku): zmiana nazwy i zamykanie; `closeDisabled` blokuje wszystkie pozycje Close. */
-function openTabsMenu(event: MouseEvent, index: number, count: number, rename: () => void, close: (indexes: number[]) => void, closeDisabled = false): void {
+/**
+ * Menu zakładki (edytora albo wyniku): zmiana nazwy i zamykanie; `closeDisabled` blokuje wszystkie pozycje Close,
+ * `closeShortcut` - skrót pokazany przy Close.
+ */
+function openTabsMenu(event: MouseEvent, index: number, count: number, rename: () => void, close: (indexes: number[]) => void, closeDisabled = false, closeShortcut?: string): void {
   const all = Array.from({ length: count }, (_, position) => position);
   openContextMenu(event, [
     { label: 'Rename…', action: rename },
     null,
-    { label: 'Close', action: () => close([index]), disabled: closeDisabled },
+    { label: 'Close', action: () => close([index]), disabled: closeDisabled, shortcut: closeShortcut },
     { label: 'Close Others', action: () => close(all.filter((position) => position !== index)), disabled: closeDisabled || count === 1 },
     { label: 'Close Tabs to the Left', action: () => close(all.filter((position) => position < index)), disabled: closeDisabled || index === 0 },
     { label: 'Close Tabs to the Right', action: () => close(all.filter((position) => position > index)), disabled: closeDisabled || index === count - 1 },
@@ -154,7 +157,15 @@ function openTabsMenu(event: MouseEvent, index: number, count: number, rename: (
 }
 
 function openTabMenu(event: MouseEvent, index: number): void {
-  openTabsMenu(event, index, tabs.length, () => void renameEditorTab(index), closeEditorTabs);
+  openTabsMenu(event, index, tabs.length, () => void renameEditorTab(index), closeEditorTabs, false, index === activeTab ? 'Ctrl+W' : undefined);
+}
+
+/** Środkowy klik: `mousedown` bez domyślnego przewijania, zamknięcie na `auxclick`. */
+function middleClickClose(close: () => void): Record<string, (event: MouseEvent) => void> {
+  return {
+    onmousedown: (event: MouseEvent) => { if (event.button === 1) event.preventDefault(); },
+    onauxclick: (event: MouseEvent) => { if (event.button === 1) { event.preventDefault(); close(); } },
+  };
 }
 
 /** Zamyka zakładki wyników bieżącej zakładki edytora i zwalnia ich wyniki; aktywna zostaje, jeśli nie jest zamykana. */
@@ -273,16 +284,17 @@ function renderEditorTabs(): void {
   tabs.forEach((tab, index) => {
     editorTabsBar.append(h('span', {
       class: index === activeTab ? 'tab active' : 'tab',
-      title: 'Double-click to rename · right-click for more',
+      title: 'Double-click to rename · middle-click to close · right-click for more',
       onclick: () => activateTab(index),
       ondblclick: () => void renameEditorTab(index),
       oncontextmenu: (event: MouseEvent) => openTabMenu(event, index),
+      ...middleClickClose(() => closeEditorTab(index)),
     },
       tab.running ? h('span', { class: 'spinner' }) : null,
       tab.title,
-      h('span', { class: 'close', title: 'Close', onclick: (event: Event) => { event.stopPropagation(); closeEditorTab(index); } }, '✕')));
+      h('span', { class: 'close', title: 'Close (Ctrl+W)', onclick: (event: Event) => { event.stopPropagation(); closeEditorTab(index); } }, '✕')));
   });
-  editorTabsBar.append(h('span', { class: 'tab', title: 'New tab', onclick: () => addEditorTab() }, '+'));
+  editorTabsBar.append(h('span', { class: 'tab', title: 'New tab (Ctrl+Shift+T)', onclick: () => addEditorTab() }, '+'));
 }
 
 async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked: boolean): Promise<void> {
@@ -381,10 +393,11 @@ function renderResultTabs(): void {
   tab.results.forEach((result, index) => {
     resultTabsBar.append(h('span', {
       class: index === tab.activeResult ? 'tab active' : 'tab',
-      title: `${result.sql}\n\nDouble-click to rename · right-click for more`,
+      title: `${result.sql}\n\nDouble-click to rename · middle-click to close · right-click for more`,
       onclick: () => { tab.activeResult = index; renderResults(); },
       ondblclick: () => void renameResultTab(index),
       oncontextmenu: (event: MouseEvent) => openTabsMenu(event, index, tab.results.length, () => void renameResultTab(index), closeResultTabs, tab.running),
+      ...middleClickClose(() => { if (!tab.running) closeResultTabs([index]); }),
     }, result.tabIcon(), result.label));
   });
 }
@@ -546,6 +559,16 @@ async function start(): Promise<void> {
     if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyF' && !event.defaultPrevented && !document.querySelector('.overlay')) {
       event.preventDefault();
       formatCurrent();
+    }
+    // Zakładki SQL: Ctrl+Shift+T - nowa, Ctrl+W - zamknięcie aktywnej (także przy fokusie w edytorze; nie w oknie dialogowym).
+    if (event.ctrlKey && !event.altKey && !event.metaKey && !document.querySelector('.overlay')) {
+      if (event.shiftKey && event.code === 'KeyT') {
+        event.preventDefault();
+        addEditorTab();
+      } else if (!event.shiftKey && event.code === 'KeyW') {
+        event.preventDefault();
+        closeEditorTab(activeTab);
+      }
     }
   });
   await listen<{ sql: string; connectionId: string | null; title: string | null }>('put-in-editor', (event) => {
