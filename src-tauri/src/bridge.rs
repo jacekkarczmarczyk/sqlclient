@@ -176,7 +176,7 @@ pub(crate) fn check_access(
     let allowed = |connection: &Connection| if connection.mcp_enabled { Ok(()) } else { Err(MCP_DISABLED.to_string()) };
     match tool {
         "list_connections" => Ok(()),
-        "run_query" | "explain" | "describe_schema" => allowed(connection_argument(arguments, connections)?),
+        "run_query" | "explain" | "describe_schema" | "show_create_table" => allowed(connection_argument(arguments, connections)?),
         "put_in_editor" if arguments["connection"].is_null() => Ok(()),
         "put_in_editor" => allowed(connection_argument(arguments, connections)?),
         "query_status" | "cancel_query" => {
@@ -231,6 +231,13 @@ pub async fn handle_tool(engine: &Arc<Engine>, app: &AppHandle, tool: &str, argu
         "describe_schema" => {
             let connection = find_connection(arguments)?;
             engine.describe_schema(&connection.id, arguments["table"].as_str()).await
+        }
+        // DDL bez maskowania (decyzja użytkownika: wartości DEFAULT, komentarze i wyrażenia kolumn generowanych jawnie).
+        "show_create_table" => {
+            let connection = find_connection(arguments)?;
+            let table = string_argument(arguments, "table")?;
+            let create_table = engine.show_create_table(&connection.id, table).await?;
+            Ok(json!({"table": table, "createTable": create_table}))
         }
         "put_in_editor" => {
             let sql = string_argument(arguments, "sql")?;
@@ -290,6 +297,7 @@ mod tests {
         assert!(check("run_query", json!({"connection": "dev", "sql": "SELECT 1"})).is_ok());
         assert!(check("explain", json!({"connection": "open-id", "sql": "SELECT 1"})).is_ok());
         assert!(check("describe_schema", json!({"connection": "DEV"})).is_ok());
+        assert!(check("show_create_table", json!({"connection": "dev", "table": "users"})).is_ok());
         assert!(check("put_in_editor", json!({"sql": "SELECT 1", "connection": "dev"})).is_ok());
         assert!(check("put_in_editor", json!({"sql": "SELECT 1"})).is_ok(), "Without a connection the tab gets the current one");
         assert!(check("query_status", json!({"queryId": "mcp-dev"})).is_ok());
@@ -302,6 +310,7 @@ mod tests {
             ("run_query", json!({"connection": "prod", "sql": "SELECT 1"})),
             ("explain", json!({"connection": "prod", "sql": "SELECT 1"})),
             ("describe_schema", json!({"connection": "closed-id"})),
+            ("show_create_table", json!({"connection": "prod", "table": "users"})),
             ("put_in_editor", json!({"sql": "UPDATE t SET a = 1", "connection": "prod"})),
             ("query_status", json!({"queryId": "mcp-prod"})),
             ("cancel_query", json!({"queryId": "mcp-prod"})),

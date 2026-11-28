@@ -50,6 +50,11 @@ fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {"connection": connection, "table": {"type": "string"}}, "required": ["connection"]}
         },
         {
+            "name": "show_create_table",
+            "description": "CREATE TABLE statement of a table (for a view: CREATE VIEW), not masked - column definitions with defaults, comments and generated column expressions, indexes, foreign keys, engine and charset. Use it instead of SHOW CREATE TABLE in run_query, whose result is masked as free text.",
+            "inputSchema": {"type": "object", "properties": {"connection": connection, "table": {"type": "string"}}, "required": ["connection", "table"]}
+        },
+        {
             "name": "put_in_editor",
             "description": "Puts a query into a new editor tab in the SQL Client application and brings its window to the front - the user runs it and sees the full results.",
             "inputSchema": {"type": "object", "properties": {
@@ -145,7 +150,8 @@ mod tests {
     fn lists_tools_without_masking_options() {
         let response = handle_message(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
         let tools = response["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 7);
+        assert_eq!(tools.len(), 8);
+        assert!(tools.iter().any(|tool| tool["name"] == "show_create_table"));
         let schema = serde_json::to_string(&response).unwrap().to_lowercase();
         assert!(!schema.contains("maskmode") && !schema.contains("unmask"), "MCP must not expose masking settings");
     }
