@@ -22,8 +22,8 @@ oraz skrypt budowania. Kod backendu jest w [./src/EGM.md](./src/EGM.md).
 - CSP: `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:` [tauri.conf.json:security.csp].
 - Połączenia z bazą przez TLS `rustls` (`mysql_async` bez domyślnych funkcji), hasła przez `keyring`
   z `windows-native` [Cargo.toml:dependencies].
-- Profil release: `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `strip = true` - mały plik kosztem
-  długiej kompilacji [Cargo.toml:profile.release].
+- Profil release: `opt-level = "s"`, `lto = false`, `codegen-units = 16`, `incremental = true`, `strip = true` -
+  szybka przebudowa kosztem większego pliku [Cargo.toml:profile.release].
 
 ## Side Effects
 

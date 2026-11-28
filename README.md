@@ -8,11 +8,15 @@ w TypeScript z CodeMirror 6 (`src/`).
 
 ```
 pnpm install
+pnpm tauri dev                    # praca: okno aplikacji z frontem z Vite, Rust w trybie debug
 pnpm tauri build --no-bundle      # jeden plik: src-tauri/target/release/sql-client.exe
-pnpm tauri dev                    # tryb deweloperski
 pnpm test                         # testy interfejsu (vitest)
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
+
+Do pracy służy `pnpm tauri dev`. Zmiana w `src/` przeładowuje okno bez kompilowania Rusta, a zmiana w `src-tauri/`
+przebudowuje i restartuje program przyrostowo. Wersja deweloperska nie pyta o instalację i ma okno konsoli. Przy
+starcie nadpisuje `bridge.json`, więc póki działa, MCP rozmawia z nią, a nie z zainstalowaną kopią.
 
 ## Baza testowa
 
