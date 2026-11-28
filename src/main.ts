@@ -269,8 +269,17 @@ function renderEditorTabs(): void {
   editorTabsBar.append(h('span', { class: 'tab', title: 'New tab', onclick: () => addEditorTab() }, '+'));
 }
 
-function copyItem(label: string, action: () => Promise<void>): HTMLElement {
-  return h('div', { onclick: () => { menu.classList.remove('open'); void action(); } }, label);
+/** Pozycja menu Copy; skrót klawiszowy wyrównany do prawej. */
+function copyItem(label: string, action: () => Promise<void>, shortcut?: string): HTMLElement {
+  return h('div', { class: 'item', onclick: () => { menu.classList.remove('open'); void action(); } },
+    h('span', {}, label), shortcut ? h('span', { class: 'shortcut' }, shortcut) : null);
+}
+
+/** Ikonka kopiowania (dwie nachodzące kartki) w kolorze tekstu przycisku. */
+function copyIcon(): HTMLElement {
+  const icon = h('span', { class: 'btn-icon' });
+  icon.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+  return icon;
 }
 
 async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked: boolean): Promise<void> {
@@ -288,12 +297,12 @@ async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked
 }
 
 const menu = h('div', { class: 'menu' },
-  h('button', { class: 'btn', onclick: (event: Event) => { event.stopPropagation(); menu.classList.toggle('open'); } }, 'Copy ▾'),
+  h('button', { class: 'btn', onclick: (event: Event) => { event.stopPropagation(); menu.classList.toggle('open'); } }, copyIcon(), 'Copy ▾'),
   h('div', { class: 'items' },
     copyItem('Copy selected rows (TSV)', () => copyResult('tsv', 'selected', false)),
     copyItem('Copy page (TSV)', () => copyResult('tsv', 'page', false)),
     h('div', { class: 'sep' }),
-    copyItem('🔒 Copy masked - Markdown  (Ctrl+Shift+C)', () => copyResult('markdown', 'selected', true)),
+    copyItem('🔒 Copy masked - Markdown', () => copyResult('markdown', 'selected', true), 'Ctrl+Shift+C'),
     copyItem('🔒 Copy masked - TSV', () => copyResult('tsv', 'selected', true)),
     copyItem('🔒 Copy masked - CSV', () => copyResult('csv', 'selected', true)),
     copyItem('🔒 Masking preview and settings…', async () => {

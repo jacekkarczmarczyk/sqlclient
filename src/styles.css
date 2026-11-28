@@ -90,10 +90,13 @@ table.grid { border-collapse: collapse; font: 12.5px var(--mono); }
 .pager { display: flex; gap: 6px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
 
 .menu { position: relative; display: inline-block; }
-.menu .items { position: absolute; right: 0; top: 30px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; min-width: 280px; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 20; display: none; }
+.menu > .btn { display: inline-flex; align-items: center; gap: 6px; }
+.btn-icon { display: inline-flex; }
+.menu .items { position: absolute; right: 0; top: 30px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; min-width: 300px; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 20; display: none; color: var(--text); }
 .menu.open .items { display: block; }
-.menu .items div { padding: 6px 12px; cursor: pointer; }
-.menu .items div:hover { background: var(--accent); }
+.menu .items .item { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+.menu .items .item:hover { background: rgba(255,255,255,.07); }
+.menu .items .shortcut { font: 11px var(--mono); color: var(--muted); }
 .menu .items .sep { border-top: 1px solid var(--border); padding: 0; cursor: default; }
 .menu .items .sep:hover { background: transparent; }
 
