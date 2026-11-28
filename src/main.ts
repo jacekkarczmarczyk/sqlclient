@@ -169,8 +169,7 @@ function middleClickClose(close: () => void): Record<string, (event: MouseEvent)
 }
 
 /** Zamyka zakładki wyników bieżącej zakładki edytora i zwalnia ich wyniki; aktywna zostaje, jeśli nie jest zamykana. */
-function closeResultTabs(indexes: number[]): void {
-  const tab = currentTab();
+function closeResultTabs(indexes: number[], tab: EditorTab = currentTab()): void {
   const closing = new Set(indexes);
   const active = tab.results[tab.activeResult];
   tab.results = tab.results.filter((result, index) => {
@@ -182,7 +181,32 @@ function closeResultTabs(indexes: number[]): void {
   });
   const activeIndex = tab.results.indexOf(active);
   tab.activeResult = activeIndex >= 0 ? activeIndex : Math.max(0, Math.min(Math.min(...indexes), tab.results.length - 1));
-  renderResults();
+  if (tab === currentTab()) {
+    renderResults();
+  }
+}
+
+/**
+ * ✕ na zakładce wyniku: poza wykonywaniem zamyka ją; w trakcie - tylko na wykonywanym wyniku: anuluje zapytanie
+ * (KILL QUERY), a zakładka zostaje z informacją o przerwaniu.
+ */
+function resultCloseButton(tab: EditorTab, result: ResultTab, index: number): HTMLElement | null {
+  if (tab.running && result.state !== 'running') {
+    return null;
+  }
+  return h('span', {
+    class: 'close',
+    title: tab.running ? 'Cancel the query (KILL QUERY)' : 'Close',
+    onclick: (event: Event) => {
+      event.stopPropagation();
+      if (tab.running) {
+        void result.cancel();
+      } else {
+        closeResultTabs([index], tab);
+      }
+      tab.editor.view.focus();
+    },
+  }, '✕');
 }
 
 async function renameResultTab(index: number): Promise<void> {
@@ -398,7 +422,7 @@ function renderResultTabs(): void {
       ondblclick: () => void renameResultTab(index),
       oncontextmenu: (event: MouseEvent) => openTabsMenu(event, index, tab.results.length, () => void renameResultTab(index), closeResultTabs, tab.running),
       ...middleClickClose(() => { if (!tab.running) closeResultTabs([index]); }),
-    }, result.tabIcon(), result.label));
+    }, result.tabIcon(), result.label, resultCloseButton(tab, result, index)));
   });
 }
 

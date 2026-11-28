@@ -89,9 +89,18 @@ export class ResultTab {
    * animacja paska postępu nie startuje od nowa co odpytanie.
    */
   private updateRunningStatus(): void {
-    if (this.runningElapsed && this.runningRows) {
+    if (this.runningElapsed) {
       this.runningElapsed.textContent = formatDuration(this.status?.elapsedMs ?? 0);
-      this.runningRows.textContent = formatNumber(this.status?.rowsFetched ?? 0);
+    }
+    this.updateRunningRows();
+  }
+
+  /** „rows fetched” tylko w fazie pobierania (licznik > 0); w trakcie wykonywania na serwerze jest 0, więc ukryty. */
+  private updateRunningRows(): void {
+    const rows = this.status?.rowsFetched ?? 0;
+    if (this.runningRows) {
+      this.runningRows.textContent = rows > 0 ? `rows fetched: ${formatNumber(rows)}` : '';
+      this.runningRows.style.display = rows > 0 ? '' : 'none';
     }
   }
 
@@ -175,12 +184,13 @@ export class ResultTab {
       line.append(h('span', {}, 'Skipped - a previous query failed.'));
     } else if (this.state === 'running') {
       this.runningElapsed = h('b', {}, formatDuration(status?.elapsedMs ?? 0));
-      this.runningRows = h('b', {}, formatNumber(status?.rowsFetched ?? 0));
+      this.runningRows = h('span', {});
+      this.updateRunningRows();
       line.append(
-        h('span', {}, 'Running: ', this.runningElapsed),
-        h('span', {}, 'rows fetched: ', this.runningRows),
+        h('span', {}, 'running'),
         h('span', { class: 'progress indeterminate' }, h('i')),
-        h('button', { class: 'btn danger', onclick: () => void this.cancel() }, '■ Cancel (KILL QUERY)'),
+        this.runningElapsed,
+        this.runningRows,
       );
     } else if (outcome) {
       line.append(h('span', { class: 'icon-ok' }, '✔'), h('span', {}, h('b', {}, formatDuration(outcome.executionMs)), ' execution · ', h('b', {}, formatDuration(outcome.fetchMs)), ' fetch'));

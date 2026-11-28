@@ -56,6 +56,10 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   [editor.ts:runningGutter; main.ts:runStatements; results.ts].
 - W trakcie wykonywania stan jest odpytywany co 200 ms, ale linia statusu nie jest przerysowywana - zmieniają się
   tylko czas i liczba wierszy [results.ts:ResultTab.run, updateRunningStatus].
+- Linia statusu w trakcie wykonywania: „running”, pasek postępu, czas i „rows fetched” (tylko gdy > 0 - faza
+  pobierania) [results.ts:renderStatus, updateRunningRows].
+- Zakładka wyniku ma ✕ po prawej: poza wykonywaniem zamyka ją; w trakcie jest tylko na wykonywanym wyniku -
+  anuluje zapytanie (KILL QUERY), a zakładka zostaje z informacją o przerwaniu [main.ts:resultCloseButton].
 - EXPLAIN dotyczy tylko pierwszego zapytania i nie dostaje wyniku skalarnego ani podkreślenia błędu
   [main.ts:runStatements].
 - Podział na zapytania pomija średniki w literałach `'…'`, `"…"`, identyfikatorach `` `…` `` i komentarzach `--`, `#`,
