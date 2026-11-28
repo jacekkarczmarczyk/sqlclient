@@ -68,7 +68,7 @@ const host: ResultHost = {
   },
   resultActions: (result) => [
     h('button', { class: 'btn icon-btn', title: 'Run the same query again on the same connection, in this tab', onclick: () => void rerunResult(result) }, icons.refresh(), 'Run again'),
-    ...(result.resultId ? [copyButton] : []),
+    ...(result.resultId ? [updateCopyScope(result)] : []),
   ],
   configureMasking: (result) => void openColumnMaskingDialog(result, refreshAllColumnStates),
   cellMenu: (result, event, position, column) => void openCellMenu(result, event, position, column),
@@ -467,9 +467,17 @@ function openCopyMenu(anchor: HTMLElement): void {
 
 // Kopiowanie dotyczy zawsze wyniku pokazanego w panelu (aktywnego), więc wystarcza jeden przycisk przenoszony do niego.
 // Klik kopiuje Markdown z maskowaniem (jak Ctrl+Shift+C), strzałka otwiera menu z pozostałymi formatami.
+const copyScope = h('span', { class: 'kbd' });
 const copyButton: HTMLElement = h('span', { class: 'split-btn' },
-  h('button', { class: 'btn icon-btn', title: 'Copy masked - Markdown (Ctrl+Shift+C)', onclick: () => void copyResult('markdown', 'selected', true) }, icons.copy(), '🔒 Copy'),
+  h('button', { class: 'btn icon-btn', title: 'Copy masked - Markdown (Ctrl+Shift+C)', onclick: () => void copyResult('markdown', 'selected', true) }, icons.copy(), '🔒 Copy', copyScope),
   h('button', { class: 'btn', title: 'Copy options', onclick: (event: Event) => openCopyMenu(event.currentTarget as HTMLElement) }, '▾'));
+
+/** Dopisek na przycisku Copy - co skopiuje (jak rowsForCopy): zaznaczone wiersze albo bieżąca strona. */
+function updateCopyScope(result: ResultTab): HTMLElement {
+  const selected = result.selected.size;
+  copyScope.textContent = selected > 0 ? `(${selected} ${selected === 1 ? 'row' : 'rows'})` : result.page ? `(page ${result.page.page + 1})` : '';
+  return copyButton;
+}
 
 /** Menu strzałki przy Run: wybór połączenia zmienia połączenie zakładki (baner i chipy razem z nim) i uruchamia zapytanie. */
 /** Kolor połączenia jak w oknie Connections; z białą ramką dla bieżącego. */

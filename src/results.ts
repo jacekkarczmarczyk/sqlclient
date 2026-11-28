@@ -277,6 +277,9 @@ export class ResultTab {
     }
     this.page = await api.getPage(this.resultId, this.pageIndex, this.host.pageSize(), this.sort);
     this.pageIndex = this.page.page;
+    // Zaznaczenie dotyczy pokazanej strony - po zmianie strony, sortowania czy rozmiaru Copy nie bierze niewidocznych wierszy.
+    this.selected = new Set();
+    this.lastClicked = null;
     this.host.changed(this);
   }
 
