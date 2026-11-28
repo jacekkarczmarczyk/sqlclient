@@ -335,7 +335,10 @@ function statementLabel(statement: Statement, index: number): string {
   return `${index + 1}: ${compact.length > 32 ? `${compact.slice(0, 32)}…` : compact}`;
 }
 
-/** @param newTabs Wyniki w nowych zakładkach za obecnymi (Ctrl+Shift+Enter) zamiast zastąpienia obecnych. */
+/**
+ * Bez `newTabs` wyniki zastępują aktywną zakładkę wyników (kilka zapytań - kilka zakładek w jej miejscu), pozostałe
+ * zakładki zostają; z `newTabs` (Ctrl+Shift+Enter) trafiają do nowych zakładek za obecnymi.
+ */
 async function runStatements(explain: boolean, newTabs = false): Promise<void> {
   const tab = currentTab();
   if (!tab || tab.running) {
@@ -358,15 +361,15 @@ async function runStatements(explain: boolean, newTabs = false): Promise<void> {
   if (explain) {
     statements = [{ ...statements[0], sql: `EXPLAIN ${statements[0].sql}` }];
   }
-  if (!newTabs) {
-    tab.results.forEach((result) => result.release());
-    tab.results = [];
+  const replacing = !newTabs && tab.results.length > 0;
+  const first = replacing ? tab.activeResult : tab.results.length;
+  if (replacing) {
+    tab.results[first].release();
   }
-  const first = tab.results.length;
   const added = statements.map((statement, index) => explain
     ? new ResultTab(`EXPLAIN ${statementLabel(statement, first + index).slice(3)}`, statement.sql, tab.connectionId, null, host)
     : new ResultTab(statementLabel(statement, first + index), statement.sql, tab.connectionId, statement.to, host));
-  tab.results = [...tab.results, ...added];
+  tab.results.splice(first, replacing ? 1 : 0, ...added);
   tab.activeResult = first;
   tab.running = true;
   if (!explain) {

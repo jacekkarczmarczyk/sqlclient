@@ -35,8 +35,9 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 ## Invariants
 
 - Wykonanie: z zaznaczeniem - wszystkie zapytania z zaznaczenia po kolei, każde z osobną zakładką wyniku; bez
-  zaznaczenia - zapytanie pod kursorem; pierwszy błąd przerywa resztę (`skipped`); Run zastępuje zakładki wyników
-  (zwalnia poprzednie wyniki), Ctrl+Shift+Enter dopisuje nowe za obecnymi [main.ts:runStatements].
+  zaznaczenia - zapytanie pod kursorem; pierwszy błąd przerywa resztę (`skipped`); Run zastępuje aktywną zakładkę
+  wyników (zwalnia jej wynik; kilka zapytań - kilka zakładek w jej miejscu; pozostałe zostają), Ctrl+Shift+Enter
+  dopisuje nowe za obecnymi [main.ts:runStatements].
 - EXPLAIN dotyczy tylko pierwszego zapytania i nie dostaje wyniku skalarnego ani podkreślenia błędu
   [main.ts:runStatements].
 - Podział na zapytania pomija średniki w literałach `'…'`, `"…"`, identyfikatorach `` `…` `` i komentarzach `--`, `#`,
