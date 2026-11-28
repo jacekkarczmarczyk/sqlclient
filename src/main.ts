@@ -489,6 +489,7 @@ async function runStatements(explain: boolean, newTabs = false): Promise<void> {
   if (!explain) {
     tab.editor.replaceInlineResults(statements, []);
   }
+  tab.editor.replaceStatementErrors(statements, []);
   tab.editor.showErrorMarks([]);
   renderAll();
   for (const [index, result] of added.entries()) {
@@ -500,6 +501,9 @@ async function runStatements(explain: boolean, newTabs = false): Promise<void> {
     const errorRange = !ok && !explain && result.error ? locateSyntaxError(result.error, statement.sql, statement.from) : null;
     if (errorRange) {
       tab.editor.showErrorMarks([{ ...errorRange, message: result.error ?? '' }]);
+    }
+    if (result.state === 'error') {
+      tab.editor.replaceStatementErrors([], [{ from: statement.from, to: statement.to, message: result.error ?? 'Error' }]);
     }
     const scalar = result.scalar();
     if (scalar !== null && result.position !== null) {

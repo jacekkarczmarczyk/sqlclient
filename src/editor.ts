@@ -38,6 +38,8 @@ export interface SqlEditor {
   showErrorMarks(marks: ErrorMark[]): void;
   /** Pokazuje wskaźnik wykonywania przy linii z pozycją `position` (początek zapytania); `null` go ukrywa. */
   showRunning(position: number | null): void;
+  /** Usuwa ikonki błędów zapytań nachodzących na `ranges` i dodaje `errors`; pozostałe zostają. */
+  replaceStatementErrors(ranges: TextRange[], errors: StatementError[]): void;
 }
 
 /** Tyle znaków pierwszej linii długiej wartości widać przed rozwinięciem. */
@@ -187,14 +189,77 @@ const runningField = StateField.define<number | null>({
   },
 });
 
-/** Kolumna wskaźnika wykonywania między numerami linii a tekstem; ma stałą szerokość, więc tekst się nie przesuwa. */
+/** Zapytanie zakończone błędem: zakres w tekście edytora i komunikat do podpowiedzi ikonki. */
+export interface StatementError {
+  from: number;
+  to: number;
+  message: string;
+}
+
+/** Czerwone kółko z wykrzyknikiem; podpowiedź - treść błędu. */
+class ErrorMarker extends GutterMarker {
+  constructor(private readonly message: string) {
+    super();
+  }
+
+  override eq(other: GutterMarker): boolean {
+    return other instanceof ErrorMarker && other.message === this.message;
+  }
+
+  override toDOM(): Node {
+    const icon = document.createElement('span');
+    icon.className = 'cm-statement-error';
+    icon.title = this.message;
+    icon.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e05555"/><path d="M12 6.5v7" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.6" fill="#fff"/></svg>';
+    return icon;
+  }
+}
+
+export const statementErrorsEffect = StateEffect.define<{ ranges: TextRange[]; errors: StatementError[] }>();
+
+/** Błędy zapytań z zakresem przesuwanym przy edycji (jak wyniki skalarne); usunięte zapytanie traci ikonkę. */
+export const statementErrorsField = StateField.define<StatementError[]>({
+  create: () => [],
+  update(errors, transaction) {
+    let updated = transaction.docChanged
+      ? errors
+        .map((error) => ({ ...error, from: transaction.changes.mapPos(error.from, 1), to: transaction.changes.mapPos(error.to, -1) }))
+        .filter((error) => error.from < error.to)
+      : errors;
+    for (const effect of transaction.effects) {
+      if (effect.is(statementErrorsEffect)) {
+        const length = transaction.state.doc.length;
+        const overlaps = (error: StatementError) => effect.value.ranges.some((range) => error.from <= range.to && range.from <= error.to);
+        updated = [
+          ...updated.filter((error) => !overlaps(error)),
+          ...effect.value.errors.filter((error) => error.from < error.to && error.to <= length),
+        ];
+      }
+    }
+    return updated;
+  },
+});
+
+/**
+ * Kolumna wskaźnika między numerami linii a tekstem: kręciołek przy wykonywanym zapytaniu, ikonka błędu przy zapytaniu
+ * zakończonym błędem; ma stałą szerokość, więc tekst się nie przesuwa. Kręciołek ma pierwszeństwo w tej samej linii.
+ */
 const runningGutter = [
   runningField,
+  statementErrorsField,
   gutter({
     class: 'cm-running-gutter',
     markers: (view) => {
       const position = view.state.field(runningField);
-      return position === null ? RangeSet.empty : RangeSet.of([runningMarker.range(view.state.doc.lineAt(position).from)]);
+      const runningLine = position === null ? null : view.state.doc.lineAt(position).from;
+      const markers = new Map<number, GutterMarker>();
+      for (const error of view.state.field(statementErrorsField)) {
+        markers.set(view.state.doc.lineAt(error.from).from, new ErrorMarker(error.message));
+      }
+      if (runningLine !== null) {
+        markers.set(runningLine, runningMarker);
+      }
+      return RangeSet.of([...markers].sort(([left], [right]) => left - right).map(([line, marker]) => marker.range(line)));
     },
   }),
 ];
@@ -238,6 +303,7 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
           '.cm-running-gutter': { width: '18px' },
           '.cm-running-gutter .cm-gutterElement': { display: 'flex', alignItems: 'center', justifyContent: 'center' },
           '.cm-running-gutter .spinner': { width: '10px', height: '10px' },
+          '.cm-statement-error': { display: 'inline-flex', cursor: 'default' },
           '.cm-inline-result': {
             color: '#8fd694',
             background: 'rgba(95, 184, 101, 0.08)',
@@ -287,6 +353,7 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
         : [setErrorMarks.of(marks)],
     }),
     showRunning: (position) => view.dispatch({ effects: setRunning.of(position) }),
+    replaceStatementErrors: (ranges, errors) => view.dispatch({ effects: statementErrorsEffect.of({ ranges, errors }) }),
     format: () => {
       const range = view.state.selection.main;
       const from = range.empty ? 0 : range.from;

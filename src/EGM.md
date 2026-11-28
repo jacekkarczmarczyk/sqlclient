@@ -34,7 +34,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - `ResultTab` - jedno wykonane zapytanie: `run`, `cancel`, `loadPage`, `refreshColumnStates`, `release`,
   `rowsForCopy`, `scalar`, `render` [results.ts:ResultTab].
 - `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `replaceInlineResults`,
-  `showErrorMarks`, `showRunning`, `format` [editor.ts].
+  `showErrorMarks`, `showRunning`, `replaceStatementErrors`, `format` [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
   `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `svgIcon`, `icons` [dom.ts].
@@ -54,6 +54,10 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Wskaźnik wykonywania (kręciołek) jest tylko w edytorze: w osobnej kolumnie o stałej szerokości między numerami
   linii a tekstem, przy pierwszej linii wykonywanego zapytania; poza tym jest tylko na zakładce wyniku, nie w linii statusu
   [editor.ts:runningGutter; main.ts:runStatements; results.ts].
+- W tej samej kolumnie zapytanie zakończone błędem (nie anulowane) dostaje czerwone kółko z wykrzyknikiem przy pierwszej
+  linii, z treścią błędu w podpowiedzi; ikonka przesuwa się przy edycji, znika przy ponownym uruchomieniu zapytania
+  i razem z usuniętym zapytaniem; kręciołek w tej samej linii ma pierwszeństwo [editor.ts:statementErrorsField,
+  runningGutter; main.ts:runStatements].
 - W trakcie wykonywania stan jest odpytywany co 200 ms, ale linia statusu nie jest przerysowywana - zmieniają się
   tylko czas i liczba wierszy [results.ts:ResultTab.run, updateRunningStatus].
 - Linia statusu w trakcie wykonywania: „running”, pasek postępu, czas i „rows fetched” (tylko gdy > 0 - faza
