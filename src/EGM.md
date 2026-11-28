@@ -13,7 +13,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - `api` - opakowanie `invoke` na komendy backendu: `list_connections`, `save_connection`, `delete_connection`,
   `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`, `get_page`,
   `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`, `clear_history`,
-  `schema_completion`, `install_status`, `install_app`, `uninstall_app`, `mcp_info`; typy odpowiedzi
+  `schema_completion`, `describe_schema` (`schemaTables`, `describeTable`), `install_status`, `install_app`, `uninstall_app`, `mcp_info`; typy odpowiedzi
   (`Connection`, `QueryStatus`, `Page`, `MaskRule`, `Settings`, `HistoryEntry`…) i `errorText` [api.ts].
 - `main.ts:start` - punkt wejścia: montuje UI w `#app`, odtwarza zakładki, nasłuchuje zdarzeń Tauri `put-in-editor`
   (`{sql, connectionId, title}`) i `history-changed` [main.ts:start].
@@ -36,7 +36,17 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `replaceInlineResults`,
   `showErrorMarks`, `showRunning`, `replaceStatementErrors`, `format` [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts];
-  `parsePlan`, `Plan`, `PlanStep`, `Finding` [plan.ts]; `renderPlan` [planView.ts].
+  `parsePlan`, `Plan`, `PlanStep`, `Finding` [plan.ts]; `renderPlan` [planView.ts]; `createSchemaPanel`
+  (`show`, `refresh`, `reset`) [schemaPanel.ts].
+- Panel schematu po prawej (przycisk „Schema” w górnym pasku chowa i pokazuje, `localStorage`
+  `sql-client.schemaPanel`): tabele połączenia aktywnej zakładki z szacowaną liczbą wierszy; strzałka przy tabeli
+  (tylko ona, nie cały wiersz) rozwija kolumny
+  (nazwa, PK/UQ/IDX, typ, null; nazwy i typy monospace, nazwy kolumn i indeksów do zaznaczania), indeksy, klucze obce i „Referenced by” - każda sekcja z liczbą pozycji,
+  zwijana kliknięciem w nagłówek (stan per tabela, w pamięci; domyślnie rozwinięte tylko kolumny); opisy wczytywane przy pierwszym
+  rozwinięciu i trzymane w pamięci per połączenie; szerokość panelu zmieniana myszką za lewą krawędź (200 px - 70%
+  okna, zapamiętana); ⟳ wczytuje od nowa listę i rozwinięte tabele, pokazując stare dane do przyjścia
+  nowych (bez zmiany przewinięcia); zmiana połączeń
+  w oknie Connections czyści pamięć [schemaPanel.ts; main.ts:renderTopbar, reloadConnections].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
   `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `setDialogFocusTarget`, `selectableBlock`, `svgIcon`, `icons` [dom.ts].
 
@@ -133,7 +143,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 ## Side Effects
 
 - `localStorage`: `sql-client.tabs` (tytuł, połączenie i treść zakładek), `sql-client.pageSize`,
-  `sql-client.explainMode`; błędy pamięci są pomijane [main.ts:STORAGE_KEY, PAGE_SIZE_KEY, EXPLAIN_MODE_KEY].
+  `sql-client.explainMode`, `sql-client.schemaPanel`, `sql-client.schemaPanelWidth`; błędy pamięci są pomijane
+  [main.ts:STORAGE_KEY, PAGE_SIZE_KEY, EXPLAIN_MODE_KEY, SCHEMA_PANEL_KEY; schemaPanel.ts:WIDTH_KEY].
 - `sessionStorage`: `sql-client.installAsked` [dialogs.ts:maybeAskInstall].
 - Schowek: kopiowanie wyników, wartości skalarnych i komendy MCP [dom.ts:writeClipboard].
 - Trwałe zmiany przez backend: `save_settings` (reguły i tryb maskowania, pytanie o instalację, zapisywanie

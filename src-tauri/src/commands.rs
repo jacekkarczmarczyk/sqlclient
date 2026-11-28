@@ -158,6 +158,13 @@ pub fn history(engine: EngineState<'_>) -> Vec<HistoryEntry> {
     engine.history()
 }
 
+/// Schemat bazy połączenia dla panelu: bez `table` - lista tabel z szacowaną liczbą wierszy; z `table` - kolumny,
+/// indeksy, klucze obce i odwołania z innych tabel (ta sama logika co narzędzie MCP `describe_schema`).
+#[tauri::command]
+pub async fn describe_schema(engine: EngineState<'_>, connection_id: String, table: Option<String>) -> Result<serde_json::Value, String> {
+    engine.describe_schema(&connection_id, table.as_deref()).await
+}
+
 #[tauri::command]
 pub fn clear_history(engine: EngineState<'_>, user: bool, claude: bool) -> Result<(), String> {
     engine.clear_history(user, claude)

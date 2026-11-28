@@ -12,11 +12,14 @@ mostem TCP.
 
 - `main` - z argumentem `--mcp` uruchamia `mcp::run()` (serwer MCP na stdio), w przeciwnym razie okno aplikacji
   `run()` [main.rs:main].
-- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 21 komend Tauri: `list_connections`, `save_connection`,
+- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 22 komendy Tauri: `list_connections`, `save_connection`,
   `delete_connection`, `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`,
   `get_page`, `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`,
-  `clear_history`, `schema_completion`, `install_status`, `install_app`, `uninstall_app`, `mcp_info`
-  [lib.rs:run; commands.rs].
+  `clear_history`, `schema_completion`, `describe_schema`, `install_status`, `install_app`, `uninstall_app`,
+  `mcp_info` [lib.rs:run; commands.rs].
+- `describe_schema` (komenda dla panelu schematu i narzędzie MCP, ta sama logika): bez tabeli - tabele bazy z
+  szacowaną liczbą wierszy; z tabelą - kolumny, indeksy, klucze obce (`foreignKeys`) i klucze obce innych tabel tej
+  bazy wskazujące na nią (`referencedBy`); wszystko z `information_schema` [engine.rs:describe_schema].
 - `Engine` - `start_query`, `status`, `cancel`, `page`, `rows_for`, `release`, `masked_rows_for_mcp`,
   `column_states`, `schema_completion`, `describe_schema`, `test_connection`, `reset_pool`, `history`,
   `clear_history`, `query_owner`;

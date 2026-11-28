@@ -4,6 +4,7 @@ import { maybeAskInstall, openClearHistoryDialog, openConnectionsDialog, openHis
 import { append, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
+import { createSchemaPanel } from './schemaPanel';
 import { splitStatements, Statement, statementAt } from './splitter';
 import { locateSyntaxError } from './sqlError';
 
@@ -19,6 +20,7 @@ interface EditorTab {
 
 const STORAGE_KEY = 'sql-client.tabs';
 const PAGE_SIZE_KEY = 'sql-client.pageSize';
+const SCHEMA_PANEL_KEY = 'sql-client.schemaPanel';
 
 let connections: ConnectionView[] = [];
 const tabs: EditorTab[] = [];
@@ -279,7 +281,20 @@ async function openHistoryMenu(anchor: HTMLElement): Promise<void> {
   ]);
 }
 
+const schemaPanel = createSchemaPanel();
+let schemaVisible = readStorage(SCHEMA_PANEL_KEY) !== '0';
+
+function toggleSchemaPanel(): void {
+  schemaVisible = !schemaVisible;
+  writeStorage(SCHEMA_PANEL_KEY, schemaVisible ? '1' : '0');
+  renderAll();
+}
+
 function renderTopbar(): void {
+  schemaPanel.element.style.display = schemaVisible ? '' : 'none';
+  if (schemaVisible) {
+    schemaPanel.show(currentTab()?.connectionId ?? '');
+  }
   clear(topbar);
   const tab = currentTab();
   const connection = connectionById(tab?.connectionId ?? '');
@@ -300,6 +315,7 @@ function renderTopbar(): void {
       h('button', { class: 'btn', onclick: async () => { refreshHistory = await openHistoryDialog((sql) => addEditorTab(sql)); } }, 'History'),
       h('button', { class: 'btn', title: 'History options', onclick: (event: Event) => void openHistoryMenu(event.currentTarget as HTMLElement) }, '▾')),
     h('button', { class: 'btn', onclick: () => void openMcpDialog() }, 'MCP'),
+    h('button', { class: schemaVisible ? 'btn active' : 'btn', title: 'Show or hide the schema panel', onclick: () => toggleSchemaPanel() }, 'Schema'),
   );
 }
 
@@ -610,6 +626,7 @@ async function refreshAllColumnStates(): Promise<void> {
 async function reloadConnections(): Promise<void> {
   connections = await api.listConnections();
   schemaCache.clear();
+  schemaPanel.reset();
   for (const tab of tabs) {
     if (!connectionById(tab.connectionId)) {
       tab.connectionId = connections[0]?.id ?? '';
@@ -630,7 +647,9 @@ function setupSplitter(): void {
 
 async function start(): Promise<void> {
   document.getElementById('app')!.append(topbar, editorTabsBar, toolbar,
-    h('div', { class: 'workspace' }, editorHost, splitter, h('div', { class: 'results' }, resultTabsBar, resultPanel)));
+    h('div', { class: 'main-area' },
+      h('div', { class: 'workspace' }, editorHost, splitter, h('div', { class: 'results' }, resultTabsBar, resultPanel)),
+      schemaPanel.element));
   setupSplitter();
   setDialogFocusTarget(() => currentTab()?.editor.view.focus());
   try {

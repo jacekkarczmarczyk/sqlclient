@@ -635,6 +635,10 @@ impl Engine {
         let foreign_keys_sql = "SELECT CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL";
         let foreign_keys: Vec<(String, String, String, String)> =
             conn.exec(foreign_keys_sql, (table,)).await.map_err(|error| error.to_string())?;
+        // Klucze obce innych tabel tej bazy wskazujące na tę tabelę.
+        let referenced_by_sql = "SELECT CONSTRAINT_NAME, TABLE_NAME, COLUMN_NAME, REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA = DATABASE() AND TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = ? ORDER BY TABLE_NAME, COLUMN_NAME";
+        let referenced_by: Vec<(String, String, String, String)> =
+            conn.exec(referenced_by_sql, (table,)).await.map_err(|error| error.to_string())?;
         Ok(serde_json::json!({
             "table": table,
             "columns": columns.into_iter().map(|(name, column_type, nullable, key, extra)| serde_json::json!({
@@ -645,6 +649,9 @@ impl Engine {
             })).collect::<Vec<_>>(),
             "foreignKeys": foreign_keys.into_iter().map(|(name, column, referenced_table, referenced_column)| serde_json::json!({
                 "name": name, "column": column, "references": format!("{referenced_table}.{referenced_column}")
+            })).collect::<Vec<_>>(),
+            "referencedBy": referenced_by.into_iter().map(|(name, referencing_table, referencing_column, column)| serde_json::json!({
+                "name": name, "column": column, "from": format!("{referencing_table}.{referencing_column}")
             })).collect::<Vec<_>>(),
         }))
     }

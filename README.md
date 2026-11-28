@@ -38,6 +38,8 @@ Hasło jest w `test-db/docker-compose.yml` (dotyczy tylko tej lokalnej bazy).
 - **Tylko do odczytu**: sesja `READ ONLY`, limit czasu zapytania w bazie i sprawdzenie zapytania przed wysłaniem -
   jedno zapytanie zaczynające się od SELECT, WITH, SHOW, DESCRIBE albo EXPLAIN, bez słów zmieniających dane
   (ANALYZE tylko przed takim SELECT/WITH).
+- **Schemat** (panel po prawej, przycisk „Schema”): tabele bieżącego połączenia, po rozwinięciu kolumny, indeksy,
+  klucze obce i tabele, które się do danej odwołują; ⟳ odświeża.
 - **EXPLAIN / ANALYZE** (MariaDB): plan jako drzewo kroków z wnioskami; ANALYZE wykonuje zapytanie i pokazuje
   rzeczywiste wiersze i czas.
 - **Wykonywanie**: zaznaczony fragment albo zapytanie pod kursorem; kilka zapytań w zaznaczeniu wykonuje się po

@@ -109,6 +109,18 @@ export interface McpInfo {
 
 export type CopyFormat = 'markdown' | 'tsv' | 'csv';
 
+export interface SchemaTables {
+  tables: { name: string; estimatedRows: number | null }[];
+}
+
+export interface TableDescription {
+  table: string;
+  columns: { name: string; type: string; nullable: boolean; key: string; extra: string }[];
+  indexes: { name: string; unique: boolean; columns: string }[];
+  foreignKeys: { name: string; column: string; references: string }[];
+  referencedBy: { name: string; column: string; from: string }[];
+}
+
 export const api = {
   listConnections: () => invoke<ConnectionView[]>('list_connections'),
   saveConnection: (connection: Connection, password: string | null) => invoke<string>('save_connection', { connection, password }),
@@ -128,6 +140,8 @@ export const api = {
   history: () => invoke<HistoryEntry[]>('history'),
   clearHistory: (user: boolean, claude: boolean) => invoke<void>('clear_history', { user, claude }),
   schemaCompletion: (connectionId: string) => invoke<Record<string, string[]>>('schema_completion', { connectionId }),
+  schemaTables: (connectionId: string) => invoke<SchemaTables>('describe_schema', { connectionId, table: null }),
+  describeTable: (connectionId: string, table: string) => invoke<TableDescription>('describe_schema', { connectionId, table }),
   installStatus: () => invoke<InstallStatus>('install_status'),
   installApp: () => invoke<void>('install_app'),
   uninstallApp: () => invoke<void>('uninstall_app'),
