@@ -12,18 +12,25 @@ mostem TCP.
 
 - `main` - z argumentem `--mcp` uruchamia `mcp::run()` (serwer MCP na stdio), w przeciwnym razie okno aplikacji
   `run()` [main.rs:main].
-- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 25 komend Tauri: `list_connections`, `save_connection`,
+- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 29 komend Tauri: `list_connections`, `save_connection`,
   `delete_connection`, `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`,
-  `get_page`, `open_table`, `count_table_rows`, `release_result`, `column_states`, `copy_text`, `get_settings`,
-  `default_mask_rules`, `save_settings`, `history`,
-  `clear_history`, `schema_completion`, `describe_schema`, `install_status`, `install_app`, `uninstall_app`,
-  `mcp_info` [lib.rs:run; commands.rs].
+  `get_page`, `open_table`, `count_table_rows`, `release_result`, `column_states`, `rule_mask_states`, `copy_text`,
+  `get_settings`, `default_mask_rules`, `save_settings`, `history`, `clear_history`, `schema_completion`,
+  `describe_schema`, `schema_columns`, `show_create_table`, `generation_expression`, `install_status`, `install_app`,
+  `uninstall_app`, `mcp_info` [lib.rs:run; commands.rs].
 - `describe_schema` (komenda dla panelu schematu i narzędzie MCP, ta sama logika): bez tabeli - tabele bazy z
-  szacowaną liczbą wierszy; z tabelą - kolumny, indeksy, klucze obce (`foreignKeys`) i klucze obce innych tabel tej
-  bazy wskazujące na nią (`referencedBy`); wszystko z `information_schema` [engine.rs:describe_schema].
+  szacowaną liczbą wierszy i `sizeBytes` (`DATA_LENGTH + INDEX_LENGTH`, dla widoku null); z tabelą - kolumny,
+  indeksy, klucze obce (`foreignKeys`) i klucze obce innych tabel tej bazy wskazujące na nią (`referencedBy`), oba
+  z `onUpdate` / `onDelete` z `REFERENTIAL_CONSTRAINTS` (złączenie z `KEY_COLUMN_USAGE` po schemacie, tabeli i nazwie
+  ograniczenia); wszystko z `information_schema` [engine.rs:describe_schema].
+- `rule_mask_states` - stan maskowania kolumn tabel (`SchemaColumnRef`) z samych reguł użytkownika, bez wartości
+  (`MaskPlan` bez wierszy, więc bez stanu `candidate`), i wszystkie pasujące reguły - `SchemaColumnMask` (dla panelu
+  schematu) [commands.rs:rule_mask_states].
 - `Engine` - `start_query`, `status`, `cancel`, `page`, `rows_for`, `release`, `masked_rows_for_mcp`,
-  `column_states`, `schema_completion`, `describe_schema`, `test_connection`, `reset_pool`, `history`,
-  `clear_history`, `query_owner`;
+  `column_states`, `schema_completion`, `describe_schema`, `schema_columns` (kolumny całej bazy z typem, NULL,
+  kluczem i `extra` jednym zapytaniem), `show_create_table` (druga kolumna `SHOW CREATE TABLE`, dla widoku CREATE
+  VIEW), `generation_expression` (`GENERATION_EXPRESSION`, błąd dla kolumny niegenerowanej), `test_connection`,
+  `reset_pool`, `history`, `clear_history`, `query_owner`;
   typy `QueryOutcome`, `QueryStatus`, `Page`, `SortKey`, `ColumnInfo` (nazwa w wyniku, oryginalna tabela
   i kolumna, typ), `HistoryEntry`, `Source` [engine.rs].
 - `format_rows` - tekst do schowka w formacie Markdown, CSV albo TSV, z regułami maskowania albo jawnie
@@ -32,15 +39,16 @@ mostem TCP.
   `compare` i własną serializacją [cell.rs].
 - `check_read_only`, `first_word` [sql_guard.rs].
 - `MaskMode` (`Prefix3`, `Placeholder`, `Hash`), `MaskRule`, `RuleAction`, `MaskPlan`
-  (`is_masked`, `cell_text`, `column_state`), `ColumnRef`, `ColumnMaskState`, `glob_matches`, `default_rules`,
+  (`is_masked`, `cell_text`, `column_state`, `matching_rules` - wszystkie pasujące reguły w kolejności sprawdzania,
+  z działaniem), `ColumnRef`, `ColumnMaskState`, `glob_matches`, `default_rules`,
   `sensitive_value_kind`, `mask_value`, `is_safe_for_mcp` [masking.rs].
 - `Connection`, `ConnectionSummary`, `Settings`, `app_dir`, `load/save_connections`, `load/save_settings`,
   `set/get/has/delete_password`, `parse_option_file`, `connections_from_option_file` [config.rs].
 - Most: `start`, `handle_tool`, `check_access`, `BridgeInfo`, `bridge_file`; protokół - jedna linia JSON `{token, tool, arguments}`
   na żądanie i `{ok, result | error}` na odpowiedź [bridge.rs].
 - MCP (JSON-RPC 2.0 na stdio): `initialize`, `ping`, `tools/list`, `tools/call`; narzędzia `list_connections`,
-  `run_query`, `explain`, `query_status`, `cancel_query`, `describe_schema`, `put_in_editor` [mcp.rs:tools,
-  handle_message].
+  `run_query`, `explain`, `query_status`, `cancel_query`, `describe_schema`, `show_create_table`, `put_in_editor`
+  [mcp.rs:tools, handle_message].
 - Instalacja: `status`, `install`, `uninstall`, `InstallStatus` [install.rs].
 
 ## Invariants
@@ -56,7 +64,8 @@ mostem TCP.
   `EXPLAIN ANALYZE` są odrzucane); odrzucenie trafia do historii jako `rejected`
   [sql_guard.rs:check_read_only; engine.rs:start_query].
 - Dostęp MCP sprawdza jedna bramka na początku `handle_tool`, przed każdym narzędziem: połączenie wywołania
-  (argument `connection` albo - dla `query_status`/`cancel_query` - połączenie zapytania z `Engine::query_owner`) musi
+  (argument `connection` - `run_query`, `explain`, `describe_schema`, `show_create_table`, `put_in_editor` - albo -
+  dla `query_status`/`cancel_query` - połączenie zapytania z `Engine::query_owner`) musi
   mieć `mcp_enabled`; `queryId` zapytania, którego nie uruchomiło MCP, daje „No such query.”; `put_in_editor` bez
   `connection` przechodzi; narzędzie spoza listy bramki jest odrzucane [bridge.rs:check_access]. Druga linia:
   `start_query` odrzuca zapytanie `Source::Claude` na połączeniu bez dostępu MCP [engine.rs:start_query].
@@ -94,10 +103,12 @@ mostem TCP.
   bez reguły. Reguły domyślne (`default_rules`: `*` w każdej tabeli, kolumny `*mail*`, `*password*`, `*token*`…
   oraz nazwy `name`, `nip`, `username`, `login`…) dostaje nowa instalacja (brak `settings.json`) i proponuje komenda
   `default_mask_rules` - użytkownik może je zmienić albo usunąć [masking.rs:default_rules; config.rs:load_settings].
-- MCP nie zmienia ustawień, reguł, trybu maskowania ani połączeń - most udostępnia tylko 7 narzędzi, a ich schematy
+- MCP nie zmienia ustawień, reguł, trybu maskowania ani połączeń - most udostępnia tylko 8 narzędzi, a ich schematy
   nie mają opcji maskowania [bridge.rs:handle_tool; mcp.rs:tools].
-- Odpowiedź MCP zawiera najwyżej `MCP_ROW_LIMIT` = 200 wierszy; `run_query` i `query_status` - zamaskowane,
-  `explain` - jawny plan zapytania [bridge.rs:status_response].
+- Odpowiedź MCP zawiera najwyżej `MCP_ROW_LIMIT` = 200 wierszy; `run_query` i `query_status` - zamaskowane (także
+  `SHOW CREATE TABLE` w `run_query` - jako wolny tekst), `explain` - jawny plan zapytania [bridge.rs:status_response];
+  `describe_schema` i `show_create_table` nie przechodzą przez maskowanie - `show_create_table` oddaje DDL z
+  wartościami `DEFAULT`, komentarzami i wyrażeniami kolumn generowanych (decyzja użytkownika) [bridge.rs:handle_tool].
 - Hasła tylko w Menedżerze poświadczeń Windows (serwis `sql-client`, konto = id połączenia); `Connection` nie ma pola
   hasła, interfejs dostaje tylko `has_password`, MCP - `ConnectionSummary` bez hosta, użytkownika i bazy
   [config.rs; commands.rs:ConnectionView; bridge.rs:handle_tool].
@@ -119,7 +130,8 @@ mostem TCP.
   `bridge.json` (port i token mostu, nadpisywany przy starcie) [config.rs; engine.rs:add_history; bridge.rs:start].
 - Menedżer poświadczeń Windows: zapis, odczyt i usuwanie haseł połączeń [config.rs].
 - Połączenia z bazą: zapytania użytkownika i MCP w zadaniach w tle, `SELECT VERSION()`, `KILL QUERY`, odczyty
-  `information_schema` (schemat do podpowiedzi i `describe_schema`) [engine.rs].
+  `information_schema` (schemat do podpowiedzi, `describe_schema` z `REFERENTIAL_CONSTRAINTS`, kolumny całej bazy
+  `schema_columns`, `GENERATION_EXPRESSION`) i `SHOW CREATE TABLE` [engine.rs].
 - Nasłuch TCP na `127.0.0.1` (port efemeryczny); proces `--mcp` łączy się z nim przy każdym wywołaniu narzędzia
   [bridge.rs:start; mcp.rs:call_bridge].
 - Zdarzenia do interfejsu: `history-changed`, `put-in-editor`; zmiana stanu okna (przywrócenie, fokus, miganie)
