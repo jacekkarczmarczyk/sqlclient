@@ -87,7 +87,7 @@ function saveTabs(): void {
 function addEditorTab(text = '', connectionId?: string, title?: string): void {
   tabCounter++;
   const element = h('div', { style: 'height:100%' });
-  const editor = createEditor(element, text, () => void runStatements(false), () => void runStatements(true), () => formatCurrent());
+  const editor = createEditor(element, text, () => void runStatements(false), () => void runStatements(true), () => formatCurrent(), () => void runStatements(false, true));
   editor.view.dom.addEventListener('keyup', () => saveTabs());
   const tab: EditorTab = {
     title: title ?? `query ${tabCounter}`,
@@ -286,7 +286,7 @@ function renderToolbar(): void {
   }, ...[50, 100, 500, 1000].map((size) => h('option', { value: size, selected: size === pageSize }, String(size))));
   toolbar.append(
     h('button', { class: 'btn primary', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(false) }, '▶ Run'),
-    h('span', { class: 'kbd' }, 'Ctrl+Enter · selection or the query at the cursor · Ctrl+Shift+F · format'),
+    h('span', { class: 'kbd' }, 'Ctrl+Enter · selection or the query at the cursor · Ctrl+Shift+Enter · in new result tabs · Ctrl+Shift+F · format'),
     h('button', { class: 'btn', disabled: !tab?.running, onclick: () => void cancelRunning() }, '■ Cancel'),
     h('button', { class: 'btn', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(true) }, 'EXPLAIN'),
     h('span', { class: 'spacer' }),
@@ -335,7 +335,8 @@ function statementLabel(statement: Statement, index: number): string {
   return `${index + 1}: ${compact.length > 32 ? `${compact.slice(0, 32)}…` : compact}`;
 }
 
-async function runStatements(explain: boolean): Promise<void> {
+/** @param newTabs Wyniki w nowych zakładkach za obecnymi (Ctrl+Shift+Enter) zamiast zastąpienia obecnych. */
+async function runStatements(explain: boolean, newTabs = false): Promise<void> {
   const tab = currentTab();
   if (!tab || tab.running) {
     return;
@@ -357,19 +358,24 @@ async function runStatements(explain: boolean): Promise<void> {
   if (explain) {
     statements = [{ ...statements[0], sql: `EXPLAIN ${statements[0].sql}` }];
   }
-  tab.results.forEach((result) => result.release());
-  tab.results = statements.map((statement, index) => explain
-    ? new ResultTab(`EXPLAIN ${statementLabel(statement, index).slice(3)}`, statement.sql, tab.connectionId, null, host)
-    : new ResultTab(statementLabel(statement, index), statement.sql, tab.connectionId, statement.to, host));
-  tab.activeResult = 0;
+  if (!newTabs) {
+    tab.results.forEach((result) => result.release());
+    tab.results = [];
+  }
+  const first = tab.results.length;
+  const added = statements.map((statement, index) => explain
+    ? new ResultTab(`EXPLAIN ${statementLabel(statement, first + index).slice(3)}`, statement.sql, tab.connectionId, null, host)
+    : new ResultTab(statementLabel(statement, first + index), statement.sql, tab.connectionId, statement.to, host));
+  tab.results = [...tab.results, ...added];
+  tab.activeResult = first;
   tab.running = true;
   if (!explain) {
     tab.editor.replaceInlineResults(statements, []);
   }
   tab.editor.showErrorMarks([]);
   renderAll();
-  for (const [index, result] of tab.results.entries()) {
-    tab.activeResult = index;
+  for (const [index, result] of added.entries()) {
+    tab.activeResult = first + index;
     renderResults();
     const ok = await result.run();
     const statement = statements[index];
@@ -382,7 +388,7 @@ async function runStatements(explain: boolean): Promise<void> {
       tab.editor.replaceInlineResults([], [{ from: statement.from, to: statement.to, ...scalar }]);
     }
     if (!ok) {
-      tab.results.slice(index + 1).forEach((skipped) => { skipped.state = 'skipped'; });
+      added.slice(index + 1).forEach((skipped) => { skipped.state = 'skipped'; });
       break;
     }
   }

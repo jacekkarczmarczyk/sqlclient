@@ -17,7 +17,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   (`Connection`, `QueryStatus`, `Page`, `MaskRule`, `Settings`, `HistoryEntry`…) i `errorText` [api.ts].
 - `main.ts:start` - punkt wejścia: montuje UI w `#app`, odtwarza zakładki, nasłuchuje zdarzeń Tauri `put-in-editor`
   (`{sql, connectionId, title}`) i `history-changed` [main.ts:start].
-- Skróty: Ctrl+Enter - uruchom, Ctrl+Shift+E - EXPLAIN, Ctrl+Shift+F - formatuj [editor.ts:createEditor];
+- Skróty: Ctrl+Enter - uruchom, Ctrl+Shift+Enter - uruchom z wynikami w nowych zakładkach, Ctrl+Shift+E -
+  EXPLAIN, Ctrl+Shift+F - formatuj [editor.ts:createEditor];
   Ctrl+Shift+C - kopiuj zamaskowany Markdown aktywnego wyniku; Ctrl+Shift+F także poza edytorem [main.ts:start].
 - Menu zakładki (prawy przycisk): Rename…, Close, Close Others, Close Tabs to the Left/Right, Close All; dwuklik -
   zmiana nazwy [main.ts:openTabMenu].
@@ -34,7 +35,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 ## Invariants
 
 - Wykonanie: z zaznaczeniem - wszystkie zapytania z zaznaczenia po kolei, każde z osobną zakładką wyniku; bez
-  zaznaczenia - zapytanie pod kursorem; pierwszy błąd przerywa resztę (`skipped`) [main.ts:runStatements].
+  zaznaczenia - zapytanie pod kursorem; pierwszy błąd przerywa resztę (`skipped`); Run zastępuje zakładki wyników
+  (zwalnia poprzednie wyniki), Ctrl+Shift+Enter dopisuje nowe za obecnymi [main.ts:runStatements].
 - EXPLAIN dotyczy tylko pierwszego zapytania i nie dostaje wyniku skalarnego ani podkreślenia błędu
   [main.ts:runStatements].
 - Podział na zapytania pomija średniki w literałach `'…'`, `"…"`, identyfikatorach `` `…` `` i komentarzach `--`, `#`,

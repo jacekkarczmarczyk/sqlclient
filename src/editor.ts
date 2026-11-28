@@ -160,7 +160,7 @@ export const inlineResultsField = StateField.define<InlineResult[]>({
   )),
 });
 
-export function createEditor(parent: HTMLElement, initialText: string, onRun: () => void, onExplain: () => void, onFormat: () => void): SqlEditor {
+export function createEditor(parent: HTMLElement, initialText: string, onRun: () => void, onExplain: () => void, onFormat: () => void, onRunInNewTabs: () => void): SqlEditor {
   const language = new Compartment();
   const languageFor = (schema: Record<string, string[]>) => sql({ dialect: MySQL, schema, upperCaseKeywords: true });
   const view = new EditorView({
@@ -183,6 +183,7 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
         errorMarksField,
         keymap.of([
           { key: 'Mod-Enter', run: () => { onRun(); return true; }, preventDefault: true },
+          { key: 'Mod-Shift-Enter', run: () => { onRunInNewTabs(); return true; }, preventDefault: true },
           { key: 'Mod-Shift-e', run: () => { onExplain(); return true; }, preventDefault: true },
           { key: 'Mod-Shift-f', run: () => { onFormat(); return true; }, preventDefault: true },
           ...closeBracketsKeymap,
