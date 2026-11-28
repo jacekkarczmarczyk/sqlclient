@@ -34,7 +34,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   `showErrorMarks`, `showRunning`, `format` [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
-  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog` [dom.ts].
+  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `svgIcon`, `icons` [dom.ts].
 
 ## Invariants
 
@@ -66,7 +66,10 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Kliknięcie znacznika maskowania w nagłówku zastępuje bezwarunkową regułę tej tabeli i kolumny: `mask` dla kolumny
   jawnej, `show` dla maskowanej [main.ts:toggleColumnRule].
 - Menu „Copy” jest w linii statusu wyniku z wierszami (nie w pasku z Run) i kopiuje właśnie ten, pokazany wynik
-  [results.ts:renderStatus; main.ts:host.resultActions].
+  [results.ts:renderStatus; main.ts:host.resultActions, openCopyMenu].
+- Wszystkie menu (zakładek, History, Copy) to jedna funkcja: w miejscu kliknięcia albo pod przyciskiem; pozycja ma
+  kolumny ikonka (stała szerokość), treść i skrót klawiszowy (mono, po prawej); `null` - separator
+  [dom.ts:openContextMenu, openMenuBelow, ContextMenuItem].
 - Okno „Copy masked” zawsze kopiuje zamaskowane; podgląd do 8 wierszy [dialogs.ts:openMaskedCopyDialog].
 - Formatowanie: dialekt MariaDB, słowa kluczowe, funkcje i typy wielkimi literami, wcięcie 2 spacje; bez
   zaznaczenia cała zakładka; tylko skrótem Ctrl+Shift+F - bez przycisku [format.ts:formatSql;

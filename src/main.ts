@@ -1,7 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings } from './api';
 import { maybeAskInstall, openClearHistoryDialog, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
-import { append, askText, clear, h, openContextMenu, openMenuBelow, toast, writeClipboard } from './dom';
+import { append, askText, clear, h, icons, openContextMenu, openMenuBelow, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
 import { splitStatements, Statement, statementAt } from './splitter';
@@ -65,8 +65,7 @@ const host: ResultHost = {
       }
     }
   },
-  // Kopiowanie dotyczy zawsze wyniku pokazanego w panelu (aktywnego), więc wystarcza jedno menu przenoszone do niego.
-  resultActions: () => menu,
+  resultActions: () => copyButton,
 };
 
 function connectionById(id: string): ConnectionView | undefined {
@@ -232,7 +231,8 @@ async function openHistoryMenu(anchor: HTMLElement): Promise<void> {
   }
   openMenuBelow(anchor, [
     {
-      label: `${settings.saveUserHistory ? '✓' : '   '} Save my queries`,
+      icon: icons.checkbox(settings.saveUserHistory),
+      label: 'Save my queries',
       action: () => void api.saveSettings({ ...settings, saveUserHistory: !settings.saveUserHistory })
         .then(() => toast(settings.saveUserHistory ? 'Your queries are no longer saved in history' : 'Your queries are saved in history'))
         .catch((error: unknown) => toast(errorText(error))),
@@ -292,19 +292,6 @@ function renderEditorTabs(): void {
   editorTabsBar.append(h('span', { class: 'tab', title: 'New tab', onclick: () => addEditorTab() }, '+'));
 }
 
-/** Pozycja menu Copy; skrót klawiszowy wyrównany do prawej. */
-function copyItem(label: string, action: () => Promise<void>, shortcut?: string): HTMLElement {
-  return h('div', { class: 'item', onclick: () => { menu.classList.remove('open'); void action(); } },
-    h('span', {}, label), shortcut ? h('span', { class: 'shortcut' }, shortcut) : null);
-}
-
-/** Ikonka kopiowania (dwie nachodzące kartki) w kolorze tekstu przycisku. */
-function copyIcon(): HTMLElement {
-  const icon = h('span', { class: 'btn-icon' });
-  icon.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
-  return icon;
-}
-
 async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked: boolean): Promise<void> {
   const result = currentResult();
   if (!result?.resultId) {
@@ -319,26 +306,33 @@ async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked
   }
 }
 
-const menu = h('div', { class: 'menu' },
-  h('button', { class: 'btn', onclick: (event: Event) => { event.stopPropagation(); menu.classList.toggle('open'); } }, copyIcon(), 'Copy ▾'),
-  h('div', { class: 'items' },
-    copyItem('Copy selected rows (TSV)', () => copyResult('tsv', 'selected', false)),
-    copyItem('Copy page (TSV)', () => copyResult('tsv', 'page', false)),
-    h('div', { class: 'sep' }),
-    copyItem('🔒 Copy masked - Markdown', () => copyResult('markdown', 'selected', true), 'Ctrl+Shift+C'),
-    copyItem('🔒 Copy masked - TSV', () => copyResult('tsv', 'selected', true)),
-    copyItem('🔒 Copy masked - CSV', () => copyResult('csv', 'selected', true)),
-    h('div', { class: 'sep' }),
-    copyItem('⚙ Masking preview and settings…', async () => {
-      const result = currentResult();
-      if (result) {
-        await openMaskedCopyDialog(result, (index) => {
-          const column = result.status!.outcome!.columns[index];
-          return toggleColumnRule(column.table, column.name, result.columnStates[index]);
-        });
-      }
-    })));
-document.addEventListener('click', () => menu.classList.remove('open'));
+function openCopyMenu(anchor: HTMLElement): void {
+  openMenuBelow(anchor, [
+    { label: 'Copy selected rows (TSV)', action: () => void copyResult('tsv', 'selected', false) },
+    { label: 'Copy page (TSV)', action: () => void copyResult('tsv', 'page', false) },
+    null,
+    { icon: '🔒', label: 'Copy masked - Markdown', shortcut: 'Ctrl+Shift+C', action: () => void copyResult('markdown', 'selected', true) },
+    { icon: '🔒', label: 'Copy masked - TSV', action: () => void copyResult('tsv', 'selected', true) },
+    { icon: '🔒', label: 'Copy masked - CSV', action: () => void copyResult('csv', 'selected', true) },
+    null,
+    {
+      icon: '⚙',
+      label: 'Masking preview and settings…',
+      action: () => {
+        const result = currentResult();
+        if (result) {
+          void openMaskedCopyDialog(result, (index) => {
+            const column = result.status!.outcome!.columns[index];
+            return toggleColumnRule(column.table, column.name, result.columnStates[index]);
+          });
+        }
+      },
+    },
+  ]);
+}
+
+// Kopiowanie dotyczy zawsze wyniku pokazanego w panelu (aktywnego), więc wystarcza jeden przycisk przenoszony do niego.
+const copyButton: HTMLButtonElement = h('button', { class: 'btn icon-btn', onclick: (): void => openCopyMenu(copyButton) }, icons.copy(), 'Copy ▾');
 
 function renderToolbar(): void {
   clear(toolbar);

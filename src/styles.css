@@ -92,16 +92,7 @@ table.grid { border-collapse: collapse; font: 12.5px var(--mono); }
 
 .pager { display: flex; gap: 6px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
 
-.menu { position: relative; display: inline-block; }
-.menu > .btn { display: inline-flex; align-items: center; gap: 6px; }
-.btn-icon { display: inline-flex; }
-.menu .items { position: absolute; right: 0; top: 30px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; min-width: 300px; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 20; display: none; color: var(--text); }
-.menu.open .items { display: block; }
-.menu .items .item { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
-.menu .items .item:hover { background: rgba(255,255,255,.07); }
-.menu .items .shortcut { font: 11px var(--mono); color: var(--muted); }
-.menu .items .sep { border-top: 1px solid var(--border); padding: 0; cursor: default; }
-.menu .items .sep:hover { background: transparent; }
+.btn.icon-btn { display: inline-flex; align-items: center; gap: 6px; }
 
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-start; justify-content: center; padding-top: 6vh; z-index: 50; }
 .dialog { width: min(900px, 94vw); max-height: 88vh; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 16px 48px rgba(0,0,0,.6); }
@@ -140,8 +131,11 @@ table.simple input, table.simple select { width: 100%; }
 .tag.err { background: #5a2020; color: #ffc4c4; }
 
 .context-menu { position: fixed; z-index: 70; min-width: 220px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.5); padding: 4px 0; }
-.context-menu .item { padding: 5px 14px; cursor: pointer; }
-.context-menu .item:hover { background: var(--accent); }
+.context-menu .item { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; column-gap: 8px; padding: 5px 14px 5px 10px; cursor: pointer; white-space: nowrap; }
+.context-menu .item:hover { background: rgba(255,255,255,.07); }
+.context-menu .item .icon { display: inline-flex; justify-content: center; }
+.context-menu .item .shortcut { margin-left: 24px; font: 11px var(--mono); color: var(--muted); }
+.svg-icon { display: inline-flex; }
 .context-menu .item.disabled { color: var(--muted); cursor: default; }
 .context-menu .item.disabled:hover { background: transparent; }
 .context-menu .sep { border-top: 1px solid var(--border); margin: 4px 0; }

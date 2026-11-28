@@ -98,11 +98,30 @@ export function askText(title: string, label: string, initial = ''): Promise<str
   });
 }
 
+/** Pozycja menu: ikonka (kolumna stałej szerokości), treść i skrót klawiszowy wyrównany do prawej. */
 export interface ContextMenuItem {
   label: string;
   action: () => void;
   disabled?: boolean;
+  icon?: Node | string;
+  shortcut?: string;
 }
+
+/** Ikonka z kodu SVG (stały tekst w kodzie, nie dane z zewnątrz), w kolorze tekstu. */
+export function svgIcon(markup: string): HTMLElement {
+  const icon = h('span', { class: 'svg-icon' });
+  icon.innerHTML = markup;
+  return icon;
+}
+
+const SVG_START = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+
+export const icons = {
+  copy: () => svgIcon(`${SVG_START}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>`),
+  checkbox: (checked: boolean) => svgIcon(checked
+    ? `${SVG_START}<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 12l3.5 3.5L17 9"/></svg>`
+    : `${SVG_START}<rect x="3" y="3" width="18" height="18" rx="3"/></svg>`),
+};
 
 /** Menu kontekstowe w miejscu kliknięcia; `null` w liście to separator. Zamyka się po wyborze, kliknięciu obok albo Escape. */
 export function openContextMenu(event: MouseEvent, items: (ContextMenuItem | null)[]): void {
@@ -147,7 +166,7 @@ function openMenuAt(x: number, y: number, items: (ContextMenuItem | null)[]): vo
           item.action();
         }
       },
-    }, item.label));
+    }, h('span', { class: 'icon' }, item.icon ?? null), h('span', { class: 'label' }, item.label), h('span', { class: 'shortcut' }, item.shortcut ?? null)));
   }
   document.body.append(menu);
   const rect = menu.getBoundingClientRect();
