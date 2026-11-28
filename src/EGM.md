@@ -40,7 +40,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   wyników (zwalnia jej wynik; kilka zapytań - kilka zakładek w jej miejscu; pozostałe zostają), Ctrl+Shift+Enter
   dopisuje nowe za obecnymi [main.ts:runStatements].
 - Wskaźnik wykonywania (kręciołek) jest tylko w edytorze: w osobnej kolumnie o stałej szerokości między numerami
-  linii a tekstem, przy pierwszej linii wykonywanego zapytania; zakładka i nagłówek wyniku go nie mają
+  linii a tekstem, przy pierwszej linii wykonywanego zapytania; poza tym jest tylko na zakładce wyniku, nie w linii statusu
   [editor.ts:runningGutter; main.ts:runStatements; results.ts].
 - W trakcie wykonywania stan jest odpytywany co 200 ms, ale linia statusu nie jest przerysowywana - zmieniają się
   tylko czas i liczba wierszy [results.ts:ResultTab.run, updateRunningStatus].

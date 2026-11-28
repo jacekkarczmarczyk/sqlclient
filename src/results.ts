@@ -136,7 +136,7 @@ export class ResultTab {
   tabIcon(): HTMLElement {
     switch (this.state) {
       case 'running':
-        return h('span', { class: 'muted' }, '▶');
+        return h('span', { class: 'spinner' });
       case 'done':
         return h('span', { class: 'icon-ok' }, '✔');
       case 'error':
