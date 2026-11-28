@@ -181,6 +181,8 @@ export function createSchemaPanel(
   const columnRow = (table: string, column: { name: string; type: string; nullable: boolean; key: string; extra: string }, nameHits: string[] = [], typeHits: string[] = []): HTMLElement => {
     return h('div', {
       class: 'schema-row',
+      'data-table': table,
+      'data-column': column.name,
       oncontextmenu: (event: MouseEvent) => onColumnMenu(event, table, column.name, maskStates.get(maskKey(table, column.name)) ?? null, generationKind(column.extra) !== null),
     },
       maskMark(table, column.name),
@@ -240,10 +242,10 @@ export function createSchemaPanel(
       section(table, 'Indexes', description.indexes.map((index) => h('div', { class: 'schema-row' },
         h('span', { class: 'schema-name' }, index.name, index.unique ? h('span', { class: 'schema-badge uq' }, 'UQ') : null),
         h('span', { class: 'schema-type' }, index.columns)))),
-      section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row schema-link', title: `${key.name}\nON UPDATE ${key.onUpdate}\nON DELETE ${key.onDelete}\n\nClick to go to ${tableOf(key.references)}`, onclick: () => reveal(tableOf(key.references)) },
+      section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row schema-link', title: `${key.name}\nON UPDATE ${key.onUpdate}\nON DELETE ${key.onDelete}\n\nClick to go to ${tableOf(key.references)}`, onclick: () => reveal(tableOf(key.references), columnOf(key.references)) },
         h('span', { class: 'schema-name' }, key.column),
         h('span', { class: 'schema-type' }, `→ ${key.references}`, onDeleteBadge(key.onDelete))))),
-      section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row schema-link', title: `${reference.name}\nON UPDATE ${reference.onUpdate}\nON DELETE ${reference.onDelete}\n\nClick to go to ${tableOf(reference.from)}`, onclick: () => reveal(tableOf(reference.from)) },
+      section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row schema-link', title: `${reference.name}\nON UPDATE ${reference.onUpdate}\nON DELETE ${reference.onDelete}\n\nClick to go to ${tableOf(reference.from)}`, onclick: () => reveal(tableOf(reference.from), columnOf(reference.from)) },
         h('span', { class: 'schema-name' }, reference.from),
         h('span', { class: 'schema-type' }, `→ ${reference.column}`, onDeleteBadge(reference.onDelete))))));
   };
@@ -263,11 +265,57 @@ export function createSchemaPanel(
     return parts.length > 0 ? h('span', { class: 'schema-rows', title: `${details.join('\n')}\n\nEstimates from table statistics` }, parts.join(' · ')) : null;
   };
 
-  /** Nazwa tabeli z „tabela.kolumna”. */
+  /** Nazwa tabeli i kolumny z „tabela.kolumna”. */
   const tableOf = (qualified: string): string => qualified.slice(0, qualified.indexOf('.'));
+  const columnOf = (qualified: string): string => qualified.slice(qualified.indexOf('.') + 1);
 
-  /** Przejście do tabeli (klucz obcy, „Referenced by”): rozwija ją i przewija do niej; filtr, który ją ukrywa, jest czyszczony. */
-  function reveal(table: string): void {
+  /**
+   * Podświetlenie po przejściu do tabeli: tabela od kliknięcia, kolumna od chwili, gdy się pojawi (opis tabeli bywa
+   * jeszcze wczytywany). To stan odtwarzany przy każdym rysowaniu (ujemne `animation-delay`), bo panel przerysowuje
+   * się po wczytaniu opisu i stanów maskowania - inaczej podświetlenie gasłoby od razu.
+   */
+  // Muszą się zgadzać z czasem animacji `.schema-table.flash` i `.schema-row.flash` w styles.css.
+  const TABLE_FLASH_MS = 4500;
+  const COLUMN_FLASH_MS = 4500;
+  let highlight: { table: string; column: string; since: number; columnSince: number | null } | null = null;
+  const mark = (element: HTMLElement, elapsed: number): void => {
+    element.classList.add('flash');
+    element.style.animationDelay = `-${elapsed}ms`;
+  };
+  const applyHighlight = (): void => {
+    if (!highlight) {
+      return;
+    }
+    const now = Date.now();
+    const { table, column } = highlight;
+    const tableRow = [...list.querySelectorAll<HTMLElement>('.schema-table')].find((element) => element.dataset.table === table);
+    if (tableRow && now - highlight.since < TABLE_FLASH_MS) {
+      mark(tableRow, now - highlight.since);
+    }
+    const columnRow = [...list.querySelectorAll<HTMLElement>('.schema-row[data-column]')]
+      .find((element) => element.dataset.table === table && element.dataset.column?.toLowerCase() === column.toLowerCase());
+    if (columnRow) {
+      if (highlight.columnSince === null) {
+        highlight.columnSince = now;
+        columnRow.scrollIntoView({ block: 'nearest' });
+      }
+      if (now - highlight.columnSince < COLUMN_FLASH_MS) {
+        mark(columnRow, now - highlight.columnSince);
+        return;
+      }
+    } else if (descriptions.get(descriptionKey(table))?.state === 'loading') {
+      return; // kolumna pojawi się po wczytaniu opisu
+    }
+    if (now - highlight.since >= TABLE_FLASH_MS) {
+      highlight = null;
+    }
+  };
+
+  /**
+   * Przejście do tabeli (klucz obcy, „Referenced by”): rozwija ją, przewija do niej i podświetla ją oraz wskazaną
+   * kolumnę; filtr, który ją ukrywa, jest czyszczony.
+   */
+  function reveal(table: string, column: string): void {
     if (filter.columnMode || !matchesTable(filter, table)) {
       filterInput.value = '';
       filter = parseSchemaFilter('');
@@ -276,20 +324,17 @@ export function createSchemaPanel(
     if (!descriptions.has(descriptionKey(table))) {
       loadDescription(table);
     }
+    highlight = { table, column, since: Date.now(), columnSince: null };
     render();
-    const row = [...list.querySelectorAll<HTMLElement>('.schema-table')].find((element) => element.dataset.table === table);
-    if (row) {
-      row.scrollIntoView({ block: 'start' });
-      row.classList.remove('flash');
-      void row.offsetWidth; // restart animacji przy ponownym kliknięciu
-      row.classList.add('flash');
-    }
+    [...list.querySelectorAll<HTMLElement>('.schema-table')].find((element) => element.dataset.table === table)?.scrollIntoView({ block: 'start' });
+    applyHighlight();
   }
 
   function render(): void {
     const scrollTop = list.scrollTop;
     renderList();
     list.scrollTop = scrollTop;
+    applyHighlight();
   }
 
   function renderList(): void {

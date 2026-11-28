@@ -139,8 +139,19 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 .schema-link { cursor: pointer; border-radius: 3px; }
 .schema-link:hover { background: rgba(255,255,255,.06); }
 .schema-link:hover .schema-type { color: var(--text); }
-.schema-table.flash { animation: schema-flash 1.2s ease-out; }
-@keyframes schema-flash { from { background: rgba(53,116,240,.45); } to { background: rgba(255,255,255,.04); } }
+/* Podświetlenie po przejściu do tabeli: 0,5 s narastania, 2 s pełnego koloru, 2 s wygaszania (razem 4,5 s). */
+.schema-table.flash { animation: schema-flash 4.5s linear; }
+.schema-row.flash { animation: schema-row-flash 4.5s linear; border-radius: 3px; }
+@keyframes schema-row-flash {
+  0% { background: transparent; }
+  11.1%, 55.6% { background: rgba(53,116,240,.5); }
+  100% { background: transparent; }
+}
+@keyframes schema-flash {
+  0% { background: rgba(255,255,255,.04); }
+  11.1%, 55.6% { background: rgba(53,116,240,.45); }
+  100% { background: rgba(255,255,255,.04); }
+}
 .schema-row { position: relative; }
 .schema-mask { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); display: inline-flex; color: #f3cf7a; }
 .schema-mask.conditional { opacity: .5; }
