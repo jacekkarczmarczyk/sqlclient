@@ -1,0 +1,89 @@
+//! Instalacja programu jako jednego pliku: kopia do `%LOCALAPPDATA%\Programs\sql-client` i skrót w menu Start
+//! (bez uprawnień administratora); odinstalowanie usuwa skrót i katalog po zamknięciu programu.
+
+use serde::Serialize;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const SHORTCUT_NAME: &str = "SQL Client.lnk";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallStatus {
+    pub installed: bool,
+    pub running_installed_copy: bool,
+    pub exe_path: String,
+    pub install_dir: String,
+}
+
+fn install_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    base.join("Programs").join("sql-client")
+}
+
+fn installed_exe() -> PathBuf {
+    install_dir().join("sql-client.exe")
+}
+
+fn shortcut_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .map(|base| base.join("Microsoft").join("Windows").join("Start Menu").join("Programs").join(SHORTCUT_NAME))
+}
+
+pub fn status() -> Result<InstallStatus, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let running_installed_copy = exe.parent().map(|parent| parent == install_dir()).unwrap_or(false);
+    Ok(InstallStatus {
+        installed: installed_exe().exists(),
+        running_installed_copy,
+        exe_path: exe.display().to_string(),
+        install_dir: install_dir().display().to_string(),
+    })
+}
+
+fn powershell_quote(path: &std::path::Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "''"))
+}
+
+/// Kopiuje bieżący plik programu do katalogu instalacji, tworzy skrót i uruchamia zainstalowaną kopię.
+pub fn install() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(install_dir()).map_err(|error| error.to_string())?;
+    std::fs::copy(&exe, installed_exe()).map_err(|error| format!("Copying the program: {error}"))?;
+    if let Some(shortcut) = shortcut_path() {
+        let script = format!(
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut({}); $s.TargetPath = {}; $s.WorkingDirectory = {}; $s.Save()",
+            powershell_quote(&shortcut),
+            powershell_quote(&installed_exe()),
+            powershell_quote(&install_dir()),
+        );
+        let status = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|error| format!("Creating the shortcut: {error}"))?;
+        if !status.success() {
+            return Err("Cannot create the Start menu shortcut.".to_string());
+        }
+    }
+    Command::new(installed_exe()).spawn().map_err(|error| format!("Starting the installed copy: {error}"))?;
+    Ok(())
+}
+
+/// Usuwa skrót i - po zamknięciu programu - katalog instalacji. Konfiguracja w `%APPDATA%\sql-client` zostaje.
+pub fn uninstall() -> Result<(), String> {
+    if let Some(shortcut) = shortcut_path() {
+        let _ = std::fs::remove_file(shortcut);
+    }
+    let directory = install_dir();
+    let command = format!("timeout /t 2 /nobreak >nul & rmdir /s /q \"{}\"", directory.display());
+    Command::new("cmd")
+        .args(["/c", &command])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|error| format!("Removing the program folder: {error}"))?;
+    Ok(())
+}

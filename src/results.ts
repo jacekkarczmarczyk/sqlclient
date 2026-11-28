@@ -1,0 +1,283 @@
+import { api, ColumnMaskState, errorText, Page, QueryStatus, SortKey } from './api';
+import { clear, formatDuration, formatNumber, h } from './dom';
+
+export type TabState = 'waiting' | 'running' | 'done' | 'error' | 'cancelled' | 'skipped';
+
+export interface ResultHost {
+  pageSize(): number;
+  /** Przełącza regułę maskowania kolumny (tabela, kolumna) po kliknięciu znacznika w nagłówku. */
+  toggleColumnRule(table: string, column: string, state: ColumnMaskState): Promise<void>;
+  changed(tab: ResultTab): void;
+}
+
+/** Jedno wykonane zapytanie: stan, postęp i wynik ze stronicowaniem, sortowaniem i zaznaczaniem wierszy. */
+export class ResultTab {
+  state: TabState = 'waiting';
+  status: QueryStatus | null = null;
+  error: string | null = null;
+  page: Page | null = null;
+  pageIndex = 0;
+  sort: SortKey[] = [];
+  selected = new Set<number>();
+  columnStates: ColumnMaskState[] = [];
+  private lastClicked: number | null = null;
+
+  /**
+   * @param position Koniec zapytania w tekście edytora - tam trafia wynik skalarny; `null` - bez wyniku w edytorze.
+   */
+  constructor(
+    readonly label: string,
+    readonly sql: string,
+    readonly connectionId: string,
+    readonly position: number | null,
+    private readonly host: ResultHost,
+  ) {}
+
+  get resultId(): string | null {
+    return this.status?.outcome?.resultId ?? null;
+  }
+
+  /** Wynik skalarny (jedna kolumna, jeden wiersz) do pokazania pod zapytaniem albo `null`, gdy wynik nie jest skalarem. */
+  scalar(): { label: string; value: string | null } | null {
+    const outcome = this.status?.outcome;
+    const value = this.page?.rows[0]?.[0];
+    if (this.state !== 'done' || !outcome || outcome.columns.length !== 1 || outcome.totalRows !== 1 || value === undefined) {
+      return null;
+    }
+    const column = outcome.columns[0];
+    return {
+      label: column.name,
+      value: value === null ? null : typeof value === 'number' && column.numeric ? formatNumber(value) : String(value),
+    };
+  }
+
+  /** Wykonuje zapytanie i czeka na koniec; zwraca, czy się udało. */
+  async run(): Promise<boolean> {
+    this.state = 'running';
+    this.host.changed(this);
+    try {
+      const queryId = await api.startQuery(this.connectionId, this.sql);
+      while (true) {
+        this.status = await api.queryStatus(queryId);
+        if (this.status.state !== 'running') {
+          break;
+        }
+        this.host.changed(this);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      this.state = this.status.state;
+      this.error = this.status.error;
+      if (this.resultId) {
+        await this.loadPage();
+        this.columnStates = await api.columnStates(this.resultId);
+      }
+    } catch (error) {
+      this.state = 'error';
+      this.error = errorText(error);
+    }
+    this.host.changed(this);
+    return this.state === 'done';
+  }
+
+  async cancel(): Promise<void> {
+    if (this.status && this.state === 'running') {
+      await api.cancelQuery(this.status.queryId);
+    }
+  }
+
+  async loadPage(): Promise<void> {
+    if (!this.resultId) {
+      return;
+    }
+    this.page = await api.getPage(this.resultId, this.pageIndex, this.host.pageSize(), this.sort);
+    this.pageIndex = this.page.page;
+    this.host.changed(this);
+  }
+
+  async refreshColumnStates(): Promise<void> {
+    if (this.resultId) {
+      this.columnStates = await api.columnStates(this.resultId);
+      this.host.changed(this);
+    }
+  }
+
+  release(): void {
+    if (this.resultId) {
+      void api.releaseResult(this.resultId);
+    }
+  }
+
+  /** Indeksy wierszy do kopiowania: zaznaczone albo cała bieżąca strona. */
+  rowsForCopy(scope: 'selected' | 'page' | 'all'): number[] | null {
+    if (scope === 'all') {
+      return null;
+    }
+    if (scope === 'selected' && this.selected.size > 0) {
+      const order = this.page?.rowIndexes ?? [];
+      return [...this.selected].sort((left, right) => order.indexOf(left) - order.indexOf(right));
+    }
+    return this.page?.rowIndexes ?? [];
+  }
+
+  tabIcon(): HTMLElement {
+    switch (this.state) {
+      case 'running':
+        return h('span', { class: 'spinner' });
+      case 'done':
+        return h('span', { class: 'icon-ok' }, '✔');
+      case 'error':
+        return h('span', { class: 'icon-err' }, '✖');
+      case 'cancelled':
+        return h('span', { class: 'icon-err' }, '■');
+      case 'skipped':
+        return h('span', { class: 'muted' }, '–');
+      default:
+        return h('span', { class: 'muted' }, '…');
+    }
+  }
+
+  render(container: HTMLElement): void {
+    clear(container);
+    container.append(this.renderStatus());
+    if (this.page && this.status?.outcome) {
+      container.append(this.renderGrid(), this.renderPager());
+    }
+  }
+
+  private renderStatus(): HTMLElement {
+    const status = this.status;
+    const outcome = status?.outcome;
+    const line = h('div', { class: 'status' });
+    if (this.state === 'waiting') {
+      line.append(h('span', {}, 'Waiting for previous queries…'));
+    } else if (this.state === 'skipped') {
+      line.append(h('span', {}, 'Skipped - a previous query failed.'));
+    } else if (this.state === 'running') {
+      line.append(
+        h('span', { class: 'spinner' }),
+        h('span', {}, 'Running: ', h('b', {}, formatDuration(status?.elapsedMs ?? 0))),
+        h('span', {}, 'rows fetched: ', h('b', {}, formatNumber(status?.rowsFetched ?? 0))),
+        h('span', { class: 'progress indeterminate' }, h('i')),
+        h('button', { class: 'btn danger', onclick: () => void this.cancel() }, '■ Cancel (KILL QUERY)'),
+      );
+    } else if (outcome) {
+      line.append(h('span', { class: 'icon-ok' }, '✔'), h('span', {}, h('b', {}, formatDuration(outcome.executionMs)), ' execution · ', h('b', {}, formatDuration(outcome.fetchMs)), ' fetch'));
+      if (outcome.resultId) {
+        line.append(h('span', {}, h('b', {}, formatNumber(outcome.totalRows)), outcome.totalRows === 1 ? ' row' : ' rows'));
+        if (outcome.truncated) {
+          line.append(h('span', { class: 'error' }, `only the first ${formatNumber(outcome.storedRows)} kept in memory - narrow the query`));
+        }
+        if (this.page) {
+          line.append(h('span', {}, 'page ', h('b', {}, `${this.page.page + 1} / ${this.page.pages}`)));
+        }
+        if (this.sort.length > 0 && this.page) {
+          const names = this.sort.map((key) => `${outcome.columns[key.column]?.name ?? '?'} ${key.descending ? '↓' : '↑'}`);
+          line.append(h('span', {}, 'sorted by: ', h('b', {}, names.join(', '))));
+        }
+        if (this.selected.size > 0) {
+          line.append(h('span', {}, 'selected: ', h('b', {}, String(this.selected.size))));
+        }
+      } else {
+        line.append(h('span', {}, 'affected rows: ', h('b', {}, formatNumber(outcome.affectedRows))));
+      }
+    } else {
+      line.append(h('span', { class: 'icon-err' }, this.state === 'cancelled' ? '■ Cancelled' : '✖ Error'), h('span', { class: 'error' }, this.error ?? ''));
+    }
+    return line;
+  }
+
+  private renderGrid(): HTMLElement {
+    const outcome = this.status!.outcome!;
+    const page = this.page!;
+    const header = h('tr', {}, h('th', {}, ''));
+    outcome.columns.forEach((column, index) => {
+      const sortIndex = this.sort.findIndex((key) => key.column === index);
+      const sortKey = sortIndex >= 0 ? this.sort[sortIndex] : null;
+      const state = this.columnStates[index];
+      const badgeText = state?.state === 'masked' ? '🔒 masked' : state?.state === 'conditional' ? '🔒 conditional' : '🔓';
+      const badge = h('span', {
+        class: `mask ${state?.state ?? 'shown'}`,
+        title: `${state?.reason ?? ''} - click to ${state?.state === 'shown' ? 'mask' : 'show'} this column when copying and in MCP`,
+        onclick: (event: Event) => {
+          event.stopPropagation();
+          if (state) {
+            void this.host.toggleColumnRule(column.table, column.name, state);
+          }
+        },
+      }, badgeText);
+      header.append(h('th', {
+        title: column.table ? `${column.table}.${column.name}` : column.name,
+        onclick: (event: MouseEvent) => void this.toggleSort(index, event.ctrlKey || event.shiftKey),
+      }, column.name, h('span', { class: 'type' }, column.typeName), sortKey ? h('span', { class: 'sort' }, `${sortKey.descending ? '↓' : '↑'}${this.sort.length > 1 ? sortIndex + 1 : ''}`) : null, badge));
+    });
+    const body = h('tbody');
+    page.rows.forEach((row, position) => {
+      const rowIndex = page.rowIndexes[position];
+      const tr = h('tr', {
+        class: this.selected.has(rowIndex) ? 'sel' : '',
+        onclick: (event: MouseEvent) => this.select(rowIndex, event.ctrlKey, event.shiftKey),
+      }, h('td', { class: 'rn' }, String(page.page * this.host.pageSize() + position + 1)));
+      row.forEach((value, column) => {
+        const numeric = outcome.columns[column]?.numeric;
+        if (value === null) {
+          tr.append(h('td', { class: 'null' }, 'NULL'));
+        } else {
+          const text = typeof value === 'number' ? (numeric ? formatNumber(value) : String(value)) : value;
+          tr.append(h('td', { class: numeric ? 'n' : '', title: String(value).length > 60 ? String(value).slice(0, 2000) : null }, text));
+        }
+      });
+      body.append(tr);
+    });
+    return h('div', { class: 'grid-wrap' }, h('table', { class: 'grid' }, h('thead', {}, header), body));
+  }
+
+  private renderPager(): HTMLElement {
+    const page = this.page!;
+    const go = (index: number) => {
+      this.pageIndex = Math.max(0, Math.min(index, page.pages - 1));
+      void this.loadPage();
+    };
+    const input: HTMLInputElement = h('input', { type: 'number', value: page.page + 1, min: 1, max: page.pages, style: 'width:64px', onchange: (): void => go(Number(input.value) - 1) });
+    return h('div', { class: 'pager' },
+      h('button', { class: 'btn', onclick: () => go(0), disabled: page.page === 0 }, '⏮'),
+      h('button', { class: 'btn', onclick: () => go(page.page - 1), disabled: page.page === 0 }, '◀ Previous'),
+      h('span', {}, 'page ', input, ` of ${page.pages}`),
+      h('button', { class: 'btn', onclick: () => go(page.page + 1), disabled: page.page + 1 >= page.pages }, 'Next ▶'),
+      h('button', { class: 'btn', onclick: () => go(page.pages - 1), disabled: page.page + 1 >= page.pages }, '⏭'),
+      h('span', { class: 'spacer' }),
+      h('span', { class: 'kbd' }, 'Click a header to sort (Ctrl - multiple columns) · click a row to select (Ctrl, Shift)'));
+  }
+
+  private async toggleSort(column: number, multiple: boolean): Promise<void> {
+    const existing = this.sort.find((key) => key.column === column);
+    const next: SortKey | null = !existing ? { column, descending: false } : !existing.descending ? { column, descending: true } : null;
+    if (multiple) {
+      this.sort = this.sort.filter((key) => key.column !== column);
+      if (next) {
+        this.sort.push(next);
+      }
+    } else {
+      this.sort = next ? [next] : [];
+    }
+    this.pageIndex = 0;
+    await this.loadPage();
+  }
+
+  private select(rowIndex: number, toggle: boolean, range: boolean): void {
+    const order = this.page?.rowIndexes ?? [];
+    if (range && this.lastClicked !== null && order.includes(this.lastClicked)) {
+      const [start, end] = [order.indexOf(this.lastClicked), order.indexOf(rowIndex)].sort((left, right) => left - right);
+      order.slice(start, end + 1).forEach((index) => this.selected.add(index));
+    } else if (toggle) {
+      if (this.selected.has(rowIndex)) {
+        this.selected.delete(rowIndex);
+      } else {
+        this.selected.add(rowIndex);
+      }
+    } else {
+      this.selected = new Set([rowIndex]);
+    }
+    this.lastClicked = rowIndex;
+    this.host.changed(this);
+  }
+}

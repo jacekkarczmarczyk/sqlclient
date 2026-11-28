@@ -1,0 +1,203 @@
+//! Komendy wywoływane przez interfejs aplikacji.
+
+use crate::config::{self, Connection, Settings};
+use crate::engine::{format_rows, Engine, HistoryEntry, Page, QueryStatus, SortKey, Source};
+use crate::install::{self, InstallStatus};
+use crate::masking::ColumnMaskState;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tauri::{AppHandle, State};
+
+type EngineState<'a> = State<'a, Arc<Engine>>;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionView {
+    #[serde(flatten)]
+    pub connection: Connection,
+    pub has_password: bool,
+}
+
+#[tauri::command]
+pub fn list_connections() -> Result<Vec<ConnectionView>, String> {
+    Ok(config::load_connections()?
+        .into_iter()
+        .map(|connection| ConnectionView { has_password: config::has_password(&connection.id), connection })
+        .collect())
+}
+
+/// Zapisuje połączenie; hasło (gdy podane) trafia do Menedżera poświadczeń. Zwraca id połączenia.
+#[tauri::command]
+pub async fn save_connection(engine: EngineState<'_>, mut connection: Connection, password: Option<String>) -> Result<String, String> {
+    if connection.name.trim().is_empty() || connection.host.trim().is_empty() {
+        return Err("Enter a name and a host.".to_string());
+    }
+    if connection.id.is_empty() {
+        connection.id = uuid::Uuid::new_v4().to_string();
+    }
+    let mut connections = config::load_connections()?;
+    match connections.iter_mut().find(|existing| existing.id == connection.id) {
+        Some(existing) => *existing = connection.clone(),
+        None => connections.push(connection.clone()),
+    }
+    config::save_connections(&connections)?;
+    if let Some(password) = password.filter(|password| !password.is_empty()) {
+        config::set_password(&connection.id, &password)?;
+    }
+    engine.reset_pool(&connection.id).await;
+    Ok(connection.id)
+}
+
+#[tauri::command]
+pub async fn delete_connection(engine: EngineState<'_>, id: String) -> Result<(), String> {
+    let mut connections = config::load_connections()?;
+    connections.retain(|connection| connection.id != id);
+    config::save_connections(&connections)?;
+    config::delete_password(&id)?;
+    engine.reset_pool(&id).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn test_connection(engine: EngineState<'_>, id: String) -> Result<String, String> {
+    engine.test_connection(&id).await
+}
+
+/// Import połączeń z pliku opcji klienta mysql. Plik czyta program - treść nie wraca do interfejsu.
+/// Połączenie o tej samej nazwie jest zastępowane. Zwraca nazwy zaimportowanych połączeń.
+#[tauri::command]
+pub async fn import_option_file(engine: EngineState<'_>, path: String) -> Result<Vec<String>, String> {
+    let content = std::fs::read_to_string(path.trim().trim_matches('"')).map_err(|error| format!("Cannot read the file: {error}"))?;
+    let (imported, passwords) = config::connections_from_option_file(&content);
+    if imported.is_empty() {
+        return Err("The file has no [client…] groups with a host and a user.".to_string());
+    }
+    let mut connections = config::load_connections()?;
+    let mut names = Vec::new();
+    for mut connection in imported {
+        if let Some(existing) = connections.iter().find(|existing| existing.name == connection.name) {
+            let old_id = existing.id.clone();
+            if let Some(password) = passwords.get(&connection.id) {
+                config::set_password(&old_id, password)?;
+            }
+            connection.id = old_id.clone();
+            engine.reset_pool(&old_id).await;
+            connections.retain(|existing| existing.id != old_id);
+        } else if let Some(password) = passwords.get(&connection.id) {
+            config::set_password(&connection.id, password)?;
+        }
+        names.push(connection.name.clone());
+        connections.push(connection);
+    }
+    config::save_connections(&connections)?;
+    Ok(names)
+}
+
+#[tauri::command]
+pub fn start_query(engine: EngineState<'_>, connection_id: String, sql: String) -> Result<String, String> {
+    engine.start_query(&connection_id, &sql, Source::User)
+}
+
+#[tauri::command]
+pub fn query_status(engine: EngineState<'_>, query_id: String) -> Result<QueryStatus, String> {
+    engine.status(&query_id)
+}
+
+#[tauri::command]
+pub async fn cancel_query(engine: EngineState<'_>, query_id: String) -> Result<(), String> {
+    engine.cancel(&query_id).await
+}
+
+#[tauri::command]
+pub fn get_page(engine: EngineState<'_>, result_id: String, page: usize, page_size: usize, sort: Vec<SortKey>) -> Result<Page, String> {
+    engine.page(&result_id, page, page_size, &sort)
+}
+
+#[tauri::command]
+pub fn release_result(engine: EngineState<'_>, result_id: String) {
+    engine.release(&result_id);
+}
+
+#[tauri::command]
+pub fn column_states(engine: EngineState<'_>, result_id: String) -> Result<Vec<ColumnMaskState>, String> {
+    engine.column_states(&result_id)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyRequest {
+    pub result_id: String,
+    /// "markdown", "tsv", "csv"
+    pub format: String,
+    /// Indeksy wierszy (strona albo zaznaczenie); brak - cały wynik.
+    pub row_indexes: Option<Vec<usize>>,
+    pub masked: bool,
+}
+
+#[tauri::command]
+pub fn copy_text(engine: EngineState<'_>, request: CopyRequest) -> Result<String, String> {
+    let settings = config::load_settings()?;
+    let (columns, rows) = engine.rows_for(&request.result_id, request.row_indexes.as_deref(), None)?;
+    let rules = request.masked.then_some(settings.mask_rules.as_slice());
+    Ok(format_rows(&columns, &rows, &request.format, rules, settings.mask_mode))
+}
+
+#[tauri::command]
+pub fn get_settings() -> Result<Settings, String> {
+    config::load_settings()
+}
+
+#[tauri::command]
+pub fn save_settings(settings: Settings) -> Result<(), String> {
+    config::save_settings(&settings)
+}
+
+#[tauri::command]
+pub fn history(engine: EngineState<'_>) -> Vec<HistoryEntry> {
+    engine.history()
+}
+
+#[tauri::command]
+pub async fn schema_completion(engine: EngineState<'_>, connection_id: String) -> Result<HashMap<String, Vec<String>>, String> {
+    engine.schema_completion(&connection_id).await
+}
+
+#[tauri::command]
+pub fn install_status() -> Result<InstallStatus, String> {
+    install::status()
+}
+
+#[tauri::command]
+pub fn install_app(app: AppHandle) -> Result<(), String> {
+    install::install()?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn uninstall_app(app: AppHandle) -> Result<(), String> {
+    install::uninstall()?;
+    app.exit(0);
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpInfo {
+    pub exe_path: String,
+    pub claude_command: String,
+}
+
+#[tauri::command]
+pub fn mcp_info() -> Result<McpInfo, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let exe = match install::status() {
+        Ok(status) if status.installed => std::path::PathBuf::from(status.install_dir).join("sql-client.exe"),
+        _ => exe,
+    };
+    Ok(McpInfo {
+        exe_path: exe.display().to_string(),
+        claude_command: format!("claude mcp add --scope user sql-client -- \"{}\" --mcp", exe.display()),
+    })
+}

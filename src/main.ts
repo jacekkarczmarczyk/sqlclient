@@ -1,0 +1,465 @@
+import { listen } from '@tauri-apps/api/event';
+import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText } from './api';
+import { maybeAskInstall, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
+import { append, askText, clear, h, openContextMenu, toast, writeClipboard } from './dom';
+import { createEditor, SqlEditor } from './editor';
+import { ResultHost, ResultTab } from './results';
+import { splitStatements, Statement, statementAt } from './splitter';
+import { locateSyntaxError } from './sqlError';
+
+interface EditorTab {
+  title: string;
+  connectionId: string;
+  editor: SqlEditor;
+  element: HTMLElement;
+  results: ResultTab[];
+  activeResult: number;
+  running: boolean;
+}
+
+const STORAGE_KEY = 'sql-client.tabs';
+const PAGE_SIZE_KEY = 'sql-client.pageSize';
+
+let connections: ConnectionView[] = [];
+const tabs: EditorTab[] = [];
+let activeTab = 0;
+let tabCounter = 0;
+let pageSize = Number(readStorage(PAGE_SIZE_KEY) ?? 50) || 50;
+let refreshHistory: (() => Promise<void>) | null = null;
+const schemaCache = new Map<string, Record<string, string[]>>();
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Pamięć przeglądarki bywa niedostępna - zakładki po prostu nie zostaną zapamiętane.
+  }
+}
+
+const topbar = h('div', { class: 'topbar' });
+const banner = h('div', { class: 'banner' });
+const editorTabsBar = h('div', { class: 'tabs' });
+const toolbar = h('div', { class: 'toolbar' });
+const editorHost = h('div', { class: 'editor-host' });
+const splitter = h('div', { class: 'splitter' });
+const resultTabsBar = h('div', { class: 'tabs' });
+const resultPanel = h('div', { class: 'results' });
+
+const host: ResultHost = {
+  pageSize: () => pageSize,
+  toggleColumnRule,
+  changed: (tab) => {
+    const current = tabs[activeTab];
+    if (current && current.results.includes(tab)) {
+      renderResultTabs();
+      if (current.results[current.activeResult] === tab) {
+        tab.render(resultPanel);
+      }
+    }
+  },
+};
+
+function connectionById(id: string): ConnectionView | undefined {
+  return connections.find((connection) => connection.id === id);
+}
+
+function currentTab(): EditorTab {
+  return tabs[activeTab];
+}
+
+function currentResult(): ResultTab | null {
+  const tab = currentTab();
+  return tab?.results[tab.activeResult] ?? null;
+}
+
+function saveTabs(): void {
+  writeStorage(STORAGE_KEY, JSON.stringify(tabs.map((tab) => ({ title: tab.title, connectionId: tab.connectionId, text: tab.editor.text() }))));
+}
+
+function addEditorTab(text = '', connectionId?: string, title?: string): void {
+  tabCounter++;
+  const element = h('div', { style: 'height:100%' });
+  const editor = createEditor(element, text, () => void runStatements(false), () => void runStatements(true), () => formatCurrent());
+  editor.view.dom.addEventListener('keyup', () => saveTabs());
+  const tab: EditorTab = {
+    title: title ?? `query ${tabCounter}`,
+    connectionId: connectionId ?? currentTab()?.connectionId ?? connections[0]?.id ?? '',
+    editor,
+    element,
+    results: [],
+    activeResult: 0,
+    running: false,
+  };
+  tabs.push(tab);
+  activateTab(tabs.length - 1);
+  saveTabs();
+}
+
+/** Zamyka zakładki o podanych indeksach; po zamknięciu wszystkich zostaje nowa, pusta zakładka (program działa dalej). */
+function closeEditorTabs(indexes: number[]): void {
+  const closing = new Set(indexes);
+  const active = tabs[activeTab];
+  const remaining = tabs.filter((tab, index) => {
+    if (!closing.has(index)) {
+      return true;
+    }
+    tab.results.forEach((result) => result.release());
+    tab.editor.view.destroy();
+    return false;
+  });
+  tabs.splice(0, tabs.length, ...remaining);
+  if (tabs.length === 0) {
+    addEditorTab();
+    return;
+  }
+  const activeIndex = tabs.indexOf(active);
+  activateTab(activeIndex >= 0 ? activeIndex : Math.min(Math.min(...indexes), tabs.length - 1));
+  saveTabs();
+}
+
+function closeEditorTab(index: number): void {
+  closeEditorTabs([index]);
+}
+
+async function renameEditorTab(index: number): Promise<void> {
+  const title = await askText('Rename tab', 'Tab name:', tabs[index].title);
+  if (title) {
+    tabs[index].title = title.slice(0, 60);
+    saveTabs();
+    renderEditorTabs();
+  }
+}
+
+function openTabMenu(event: MouseEvent, index: number): void {
+  const all = tabs.map((_, position) => position);
+  openContextMenu(event, [
+    { label: 'Rename…', action: () => void renameEditorTab(index) },
+    null,
+    { label: 'Close', action: () => closeEditorTab(index) },
+    { label: 'Close Others', action: () => closeEditorTabs(all.filter((position) => position !== index)), disabled: tabs.length === 1 },
+    { label: 'Close Tabs to the Left', action: () => closeEditorTabs(all.filter((position) => position < index)), disabled: index === 0 },
+    { label: 'Close Tabs to the Right', action: () => closeEditorTabs(all.filter((position) => position > index)), disabled: index === tabs.length - 1 },
+    null,
+    { label: 'Close All', action: () => closeEditorTabs(all) },
+  ]);
+}
+
+function formatCurrent(): void {
+  try {
+    currentTab().editor.format();
+    saveTabs();
+  } catch (error) {
+    toast(`Cannot format: ${errorText(error)}`);
+  }
+}
+
+function activateTab(index: number): void {
+  activeTab = index;
+  clear(editorHost);
+  editorHost.append(currentTab().element);
+  currentTab().editor.view.focus();
+  void loadSchema(currentTab().connectionId);
+  renderAll();
+}
+
+async function loadSchema(connectionId: string): Promise<void> {
+  if (!connectionId) {
+    return;
+  }
+  let schema = schemaCache.get(connectionId);
+  if (!schema) {
+    try {
+      schema = await api.schemaCompletion(connectionId);
+      schemaCache.set(connectionId, schema);
+    } catch {
+      return;
+    }
+  }
+  if (currentTab()?.connectionId === connectionId) {
+    currentTab().editor.setSchema(schema);
+  }
+}
+
+function renderTopbar(): void {
+  clear(topbar);
+  const tab = currentTab();
+  const connection = connectionById(tab?.connectionId ?? '');
+  const select = h('select', {
+    onchange: (event: Event) => {
+      tab.connectionId = (event.target as HTMLSelectElement).value;
+      saveTabs();
+      void loadSchema(tab.connectionId);
+      renderAll();
+    },
+  }, ...connections.map((item) => h('option', { value: item.id, selected: item.id === tab?.connectionId }, `${item.name}${item.readOnly ? ' - read-only' : ''}${item.database ? ` (${item.database})` : ''}`)));
+  append(topbar,
+    h('span', { class: 'app' }, 'SQL Client'),
+    connections.length > 0 ? select : h('button', { class: 'btn primary', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Add connection'),
+    connection ? h('span', { class: 'conn', style: `background:${connection.color}` }, h('span', { class: 'dot' }), connection.name) : null,
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Connections'),
+    h('button', { class: 'btn', onclick: () => void openRulesDialog(refreshAllColumnStates) }, '🔒 Masking rules'),
+    h('button', { class: 'btn', onclick: async () => { refreshHistory = await openHistoryDialog((sql) => addEditorTab(sql)); } }, 'History'),
+    h('button', { class: 'btn', onclick: () => void openMcpDialog() }, 'MCP'),
+  );
+  if (connection?.readOnly) {
+    banner.style.display = '';
+    banner.style.background = connection.color;
+    banner.textContent = `⚠ ${connection.name.toUpperCase()} - read-only · READ ONLY session · query time limit ${connection.timeoutSeconds} s · every query is recorded in history`;
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+function renderEditorTabs(): void {
+  clear(editorTabsBar);
+  tabs.forEach((tab, index) => {
+    editorTabsBar.append(h('span', {
+      class: index === activeTab ? 'tab active' : 'tab',
+      title: 'Double-click to rename · right-click for more',
+      onclick: () => activateTab(index),
+      ondblclick: () => void renameEditorTab(index),
+      oncontextmenu: (event: MouseEvent) => openTabMenu(event, index),
+    },
+      tab.running ? h('span', { class: 'spinner' }) : null,
+      tab.title,
+      h('span', { class: 'close', title: 'Close', onclick: (event: Event) => { event.stopPropagation(); closeEditorTab(index); } }, '✕')));
+  });
+  editorTabsBar.append(h('span', { class: 'tab', title: 'New tab', onclick: () => addEditorTab() }, '+'));
+}
+
+function copyItem(label: string, action: () => Promise<void>): HTMLElement {
+  return h('div', { onclick: () => { menu.classList.remove('open'); void action(); } }, label);
+}
+
+async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked: boolean): Promise<void> {
+  const result = currentResult();
+  if (!result?.resultId) {
+    toast('No result to copy');
+    return;
+  }
+  try {
+    await writeClipboard(await api.copyText(result.resultId, format, result.rowsForCopy(scope), masked));
+    toast(masked ? 'Copied with masking' : 'Copied');
+  } catch (error) {
+    toast(errorText(error));
+  }
+}
+
+const menu = h('div', { class: 'menu' },
+  h('button', { class: 'btn', onclick: (event: Event) => { event.stopPropagation(); menu.classList.toggle('open'); } }, 'Copy ▾'),
+  h('div', { class: 'items' },
+    copyItem('Copy selected rows (TSV)', () => copyResult('tsv', 'selected', false)),
+    copyItem('Copy page (TSV)', () => copyResult('tsv', 'page', false)),
+    h('div', { class: 'sep' }),
+    copyItem('🔒 Copy masked - Markdown  (Ctrl+Shift+C)', () => copyResult('markdown', 'selected', true)),
+    copyItem('🔒 Copy masked - TSV', () => copyResult('tsv', 'selected', true)),
+    copyItem('🔒 Copy masked - CSV', () => copyResult('csv', 'selected', true)),
+    copyItem('🔒 Masking preview and settings…', async () => {
+      const result = currentResult();
+      if (result) {
+        await openMaskedCopyDialog(result, (index) => {
+          const column = result.status!.outcome!.columns[index];
+          return toggleColumnRule(column.table, column.name, result.columnStates[index]);
+        });
+      }
+    })));
+document.addEventListener('click', () => menu.classList.remove('open'));
+
+function renderToolbar(): void {
+  clear(toolbar);
+  const tab = currentTab();
+  const sizeSelect = h('select', {
+    onchange: (event: Event) => {
+      pageSize = Number((event.target as HTMLSelectElement).value);
+      writeStorage(PAGE_SIZE_KEY, String(pageSize));
+      currentTab().results.forEach((result) => { result.pageIndex = 0; void result.loadPage(); });
+    },
+  }, ...[50, 100, 500, 1000].map((size) => h('option', { value: size, selected: size === pageSize }, String(size))));
+  toolbar.append(
+    h('button', { class: 'btn primary', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(false) }, '▶ Run'),
+    h('span', { class: 'kbd' }, 'Ctrl+Enter · selection or the query at the cursor'),
+    h('button', { class: 'btn', disabled: !tab?.running, onclick: () => void cancelRunning() }, '■ Cancel'),
+    h('button', { class: 'btn', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(true) }, 'EXPLAIN'),
+    h('button', { class: 'btn', title: 'Ctrl+Alt+F · selection, or the whole tab when nothing is selected', onclick: () => formatCurrent() }, 'Format'),
+    h('span', { class: 'spacer' }),
+    h('span', { class: 'kbd' }, 'Rows per page'),
+    sizeSelect,
+    menu);
+}
+
+function renderResultTabs(): void {
+  clear(resultTabsBar);
+  const tab = currentTab();
+  if (!tab || tab.results.length === 0) {
+    resultTabsBar.style.display = 'none';
+    return;
+  }
+  resultTabsBar.style.display = '';
+  tab.results.forEach((result, index) => {
+    resultTabsBar.append(h('span', {
+      class: index === tab.activeResult ? 'tab active' : 'tab',
+      title: result.sql,
+      onclick: () => { tab.activeResult = index; renderResults(); },
+    }, result.tabIcon(), result.label));
+  });
+}
+
+function renderResults(): void {
+  renderResultTabs();
+  const result = currentResult();
+  if (result) {
+    result.render(resultPanel);
+  } else {
+    clear(resultPanel);
+    resultPanel.append(h('div', { class: 'empty' }, 'Run a query (Ctrl+Enter). Select a fragment to run only that part; several queries in the selection run one after another, each with its own result.'));
+  }
+}
+
+function renderAll(): void {
+  renderTopbar();
+  renderEditorTabs();
+  renderToolbar();
+  renderResults();
+}
+
+function statementLabel(statement: Statement, index: number): string {
+  const compact = statement.sql.replace(/\s+/g, ' ').replace(/^(--[^\n]*|\/\*.*?\*\/)\s*/g, '');
+  return `${index + 1}: ${compact.length > 32 ? `${compact.slice(0, 32)}…` : compact}`;
+}
+
+async function runStatements(explain: boolean): Promise<void> {
+  const tab = currentTab();
+  if (!tab || tab.running) {
+    return;
+  }
+  if (!tab.connectionId) {
+    toast('Add a connection first');
+    return;
+  }
+  const selection = tab.editor.selection();
+  let statements = selection ? splitStatements(selection.text, selection.from) : [];
+  if (statements.length === 0) {
+    const atCursor = statementAt(tab.editor.text(), tab.editor.cursor());
+    statements = atCursor ? [atCursor] : [];
+  }
+  if (statements.length === 0) {
+    toast('Nothing to run');
+    return;
+  }
+  if (explain) {
+    statements = [{ ...statements[0], sql: `EXPLAIN ${statements[0].sql}` }];
+  }
+  tab.results.forEach((result) => result.release());
+  tab.results = statements.map((statement, index) => explain
+    ? new ResultTab(`EXPLAIN ${statementLabel(statement, index).slice(3)}`, statement.sql, tab.connectionId, null, host)
+    : new ResultTab(statementLabel(statement, index), statement.sql, tab.connectionId, statement.to, host));
+  tab.activeResult = 0;
+  tab.running = true;
+  tab.editor.showInlineResults([]);
+  tab.editor.showErrorMarks([]);
+  renderAll();
+  for (const [index, result] of tab.results.entries()) {
+    tab.activeResult = index;
+    renderResults();
+    const ok = await result.run();
+    const statement = statements[index];
+    const errorRange = !ok && !explain && result.error ? locateSyntaxError(result.error, statement.sql, statement.from) : null;
+    if (errorRange) {
+      tab.editor.showErrorMarks([{ ...errorRange, message: result.error ?? '' }]);
+    }
+    tab.editor.showInlineResults(tab.results.flatMap((done) => {
+      const scalar = done.scalar();
+      return scalar !== null && done.position !== null ? [{ position: done.position, ...scalar }] : [];
+    }));
+    if (!ok) {
+      tab.results.slice(index + 1).forEach((skipped) => { skipped.state = 'skipped'; });
+      break;
+    }
+  }
+  tab.running = false;
+  renderAll();
+  void refreshHistory?.();
+}
+
+async function cancelRunning(): Promise<void> {
+  const running = currentTab().results.find((result) => result.state === 'running');
+  await running?.cancel();
+}
+
+async function toggleColumnRule(table: string, column: string, state: ColumnMaskState): Promise<void> {
+  const settings = await api.getSettings();
+  const sameColumn = (rule: { table: string; column: string; whenColumn: string }) =>
+    rule.whenColumn === '' && rule.table.toLowerCase() === table.toLowerCase() && rule.column.toLowerCase() === column.toLowerCase();
+  const rules = settings.maskRules.filter((rule) => !sameColumn(rule));
+  rules.push({ table, column, whenColumn: '', whenValue: '', action: state.state === 'shown' ? 'mask' : 'show' });
+  await api.saveSettings({ ...settings, maskRules: rules });
+  await refreshAllColumnStates();
+}
+
+async function refreshAllColumnStates(): Promise<void> {
+  await Promise.all(tabs.flatMap((tab) => tab.results.map((result) => result.refreshColumnStates())));
+  renderResults();
+}
+
+async function reloadConnections(): Promise<void> {
+  connections = await api.listConnections();
+  schemaCache.clear();
+  for (const tab of tabs) {
+    if (!connectionById(tab.connectionId)) {
+      tab.connectionId = connections[0]?.id ?? '';
+    }
+  }
+  renderAll();
+}
+
+function setupSplitter(): void {
+  splitter.addEventListener('mousedown', (start: MouseEvent) => {
+    const initial = editorHost.getBoundingClientRect().height;
+    const move = (event: MouseEvent) => { editorHost.style.height = `${Math.max(100, initial + event.clientY - start.clientY)}px`; };
+    const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  });
+}
+
+async function start(): Promise<void> {
+  document.getElementById('app')!.append(topbar, banner, editorTabsBar, toolbar,
+    h('div', { class: 'workspace' }, editorHost, splitter, h('div', { class: 'results' }, resultTabsBar, resultPanel)));
+  setupSplitter();
+  try {
+    connections = await api.listConnections();
+  } catch (error) {
+    toast(errorText(error));
+  }
+  const saved = readStorage(STORAGE_KEY);
+  const savedTabs: { title: string; connectionId: string; text: string }[] = saved ? JSON.parse(saved) : [];
+  if (savedTabs.length > 0) {
+    savedTabs.forEach((tab) => addEditorTab(tab.text, connectionById(tab.connectionId) ? tab.connectionId : undefined, tab.title));
+    activateTab(0);
+  } else {
+    addEditorTab('SELECT 1;');
+  }
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c' && currentResult()?.resultId) {
+      event.preventDefault();
+      void copyResult('markdown', 'selected', true);
+    }
+  });
+  await listen<{ sql: string; connectionId: string | null; title: string | null }>('put-in-editor', (event) => {
+    addEditorTab(event.payload.sql, event.payload.connectionId ?? undefined, event.payload.title ?? `from Claude ${tabCounter + 1}`);
+    toast('Claude added a query in a new tab');
+  });
+  await listen('history-changed', () => void refreshHistory?.());
+  await maybeAskInstall();
+}
+
+void start();

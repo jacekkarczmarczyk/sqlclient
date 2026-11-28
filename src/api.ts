@@ -1,0 +1,136 @@
+import { invoke } from '@tauri-apps/api/core';
+
+export interface Connection {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  database: string;
+  readOnly: boolean;
+  timeoutSeconds: number;
+  mcpEnabled: boolean;
+  color: string;
+}
+
+export interface ConnectionView extends Connection {
+  hasPassword: boolean;
+}
+
+export interface ColumnInfo {
+  name: string;
+  table: string;
+  typeName: string;
+  numeric: boolean;
+}
+
+export interface QueryOutcome {
+  queryId: string;
+  resultId: string | null;
+  columns: ColumnInfo[];
+  totalRows: number;
+  storedRows: number;
+  truncated: boolean;
+  affectedRows: number;
+  executionMs: number;
+  fetchMs: number;
+}
+
+export interface QueryStatus {
+  queryId: string;
+  connectionName: string;
+  state: 'running' | 'done' | 'error' | 'cancelled';
+  elapsedMs: number;
+  rowsFetched: number;
+  outcome: QueryOutcome | null;
+  error: string | null;
+}
+
+export type CellValue = string | number | null;
+
+export interface Page {
+  rows: CellValue[][];
+  rowIndexes: number[];
+  page: number;
+  pages: number;
+  storedRows: number;
+}
+
+export interface SortKey {
+  column: number;
+  descending: boolean;
+}
+
+export interface ColumnMaskState {
+  state: 'masked' | 'conditional' | 'shown';
+  reason: string;
+}
+
+export type MaskMode = 'prefix3' | 'placeholder' | 'hash';
+
+export interface MaskRule {
+  table: string;
+  column: string;
+  whenColumn: string;
+  whenValue: string;
+  action: 'mask' | 'show';
+}
+
+export interface Settings {
+  maskMode: MaskMode;
+  maskRules: MaskRule[];
+  installPromptDismissed: boolean;
+}
+
+export interface HistoryEntry {
+  timeMs: number;
+  source: 'user' | 'claude';
+  connectionName: string;
+  sql: string;
+  durationMs: number | null;
+  rows: number | null;
+  status: 'ok' | 'error' | 'rejected' | 'cancelled';
+  message: string | null;
+}
+
+export interface InstallStatus {
+  installed: boolean;
+  runningInstalledCopy: boolean;
+  exePath: string;
+  installDir: string;
+}
+
+export interface McpInfo {
+  exePath: string;
+  claudeCommand: string;
+}
+
+export type CopyFormat = 'markdown' | 'tsv' | 'csv';
+
+export const api = {
+  listConnections: () => invoke<ConnectionView[]>('list_connections'),
+  saveConnection: (connection: Connection, password: string | null) => invoke<string>('save_connection', { connection, password }),
+  deleteConnection: (id: string) => invoke<void>('delete_connection', { id }),
+  testConnection: (id: string) => invoke<string>('test_connection', { id }),
+  importOptionFile: (path: string) => invoke<string[]>('import_option_file', { path }),
+  startQuery: (connectionId: string, sql: string) => invoke<string>('start_query', { connectionId, sql }),
+  queryStatus: (queryId: string) => invoke<QueryStatus>('query_status', { queryId }),
+  cancelQuery: (queryId: string) => invoke<void>('cancel_query', { queryId }),
+  getPage: (resultId: string, page: number, pageSize: number, sort: SortKey[]) => invoke<Page>('get_page', { resultId, page, pageSize, sort }),
+  releaseResult: (resultId: string) => invoke<void>('release_result', { resultId }),
+  columnStates: (resultId: string) => invoke<ColumnMaskState[]>('column_states', { resultId }),
+  copyText: (resultId: string, format: CopyFormat, rowIndexes: number[] | null, masked: boolean) =>
+    invoke<string>('copy_text', { request: { resultId, format, rowIndexes, masked } }),
+  getSettings: () => invoke<Settings>('get_settings'),
+  saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
+  history: () => invoke<HistoryEntry[]>('history'),
+  schemaCompletion: (connectionId: string) => invoke<Record<string, string[]>>('schema_completion', { connectionId }),
+  installStatus: () => invoke<InstallStatus>('install_status'),
+  installApp: () => invoke<void>('install_app'),
+  uninstallApp: () => invoke<void>('uninstall_app'),
+  mcpInfo: () => invoke<McpInfo>('mcp_info'),
+};
+
+export function errorText(error: unknown): string {
+  return typeof error === 'string' ? error : error instanceof Error ? error.message : JSON.stringify(error);
+}

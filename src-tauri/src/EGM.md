@@ -1,0 +1,102 @@
+# src-tauri/src - backend (Rust)
+
+## Overview
+
+Backend aplikacji Tauri 2: połączenia z MySQL/MariaDB (`mysql_async`), wykonywanie zapytań w tle z postępem
+i anulowaniem, przechowywanie wyników ze stronicowaniem i sortowaniem, blokada zapisu na połączeniach tylko do
+odczytu, maskowanie danych wrażliwych (kopiowanie i MCP), konfiguracja z hasłami w Menedżerze poświadczeń Windows,
+historia, instalacja jednego pliku `.exe` oraz serwer MCP (ten sam program z `--mcp`) połączony z aplikacją lokalnym
+mostem TCP.
+
+## Interface
+
+- `main` - z argumentem `--mcp` uruchamia `mcp::run()` (serwer MCP na stdio), w przeciwnym razie okno aplikacji
+  `run()` [main.rs:main].
+- `run` - stan `Arc<Engine>`, start mostu `bridge::start` i 20 komend Tauri: `list_connections`, `save_connection`,
+  `delete_connection`, `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`,
+  `get_page`, `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`,
+  `schema_completion`, `install_status`, `install_app`, `uninstall_app`, `mcp_info` [lib.rs:run; commands.rs].
+- `Engine` - `start_query`, `status`, `cancel`, `page`, `rows_for`, `release`, `masked_rows_for_mcp`,
+  `column_states`, `schema_completion`, `describe_schema`, `test_connection`, `reset_pool`, `history`;
+  typy `QueryOutcome`, `QueryStatus`, `Page`, `SortKey`, `ColumnInfo`, `HistoryEntry`, `Source` [engine.rs].
+- `format_rows` - tekst do schowka w formacie Markdown, CSV albo TSV, z regułami maskowania albo jawnie
+  [engine.rs:format_rows].
+- `Cell` - wartość komórki (`Null`, `Int`, `UInt`, `Float`, `Decimal`, `Text`, `Date`, `Bytes`) z `as_text`,
+  `compare` i własną serializacją [cell.rs].
+- `check_read_only`, `first_word` [sql_guard.rs].
+- `MaskMode` (`Prefix3`, `Placeholder`, `Hash`), `MaskRule`, `RuleAction`, `MaskPlan`
+  (`is_masked`, `cell_text`, `column_state`), `ColumnRef`, `ColumnMaskState`, `is_sensitive_column_name`,
+  `sensitive_value_kind`, `mask_value`, `is_safe_for_mcp` [masking.rs].
+- `Connection`, `ConnectionSummary`, `Settings`, `app_dir`, `load/save_connections`, `load/save_settings`,
+  `set/get/has/delete_password`, `parse_option_file`, `connections_from_option_file` [config.rs].
+- Most: `start`, `handle_tool`, `BridgeInfo`, `bridge_file`; protokół - jedna linia JSON `{token, tool, arguments}`
+  na żądanie i `{ok, result | error}` na odpowiedź [bridge.rs].
+- MCP (JSON-RPC 2.0 na stdio): `initialize`, `ping`, `tools/list`, `tools/call`; narzędzia `list_connections`,
+  `run_query`, `explain`, `query_status`, `cancel_query`, `describe_schema`, `put_in_editor` [mcp.rs:tools,
+  handle_message].
+- Instalacja: `status`, `install`, `uninstall`, `InstallStatus` [install.rs].
+
+## Invariants
+
+- Każde połączenie z puli dostaje limit czasu zapytania (`max_statement_time` dla serwera w wersji ≥ 10, czyli
+  MariaDB, inaczej `max_execution_time`) i `SET SESSION TRANSACTION READ ONLY` / `READ WRITE` zależnie od
+  `read_only` [engine.rs:prepared_connection].
+- Na połączeniu tylko do odczytu zapytanie przechodzi przez `check_read_only`: jedno zapytanie, zaczynające się od
+  `SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `DESC`, `EXPLAIN` albo nawiasu; poza `SHOW`/`DESCRIBE`/`DESC` żadne słowo
+  (poza literałami, komentarzami i `` `…` ``) nie może należeć do `FORBIDDEN_WORDS` (m.in. `INSERT`, `UPDATE`,
+  `DELETE`, `SET`, `INTO`, `LOCK`, `ANALYZE`); odrzucenie trafia do historii jako `rejected`
+  [sql_guard.rs:check_read_only; engine.rs:start_query].
+- Zapytanie ze źródła MCP (`Source::Claude`) na połączeniu z `mcp_enabled = false` jest odrzucane
+  [engine.rs:start_query]; `describe_schema` sprawdza to samo [bridge.rs:handle_tool].
+- W pamięci najwyżej `MAX_STORED_ROWS` = 100 000 wierszy wyniku (dalsze tylko liczone, `truncated`), historia
+  w pamięci - `HISTORY_LIMIT` = 500 wpisów [engine.rs].
+- Anulowanie: `KILL QUERY` na osobnym połączeniu z tej samej puli, tylko w stanie `running` [engine.rs:cancel].
+- Sortowanie: NULL najmniejszy, liczby numerycznie (także `Decimal`), reszta tekstowo; kolejne klucze rozstrzygają
+  remisy [cell.rs:compare; engine.rs:page].
+- Konwersja wartości według typu kolumny: liczby całkowite (`Int`/`UInt` wg flagi UNSIGNED), `DECIMAL` jako tekst,
+  daty i czasy jako tekst ISO, kolumny binarne jako tekst UTF-8 albo `Bytes(rozmiar)` [engine.rs:to_cell].
+- Maskowanie: decyduje pierwsza pasująca reguła (tabela - oryginalna nazwa z metadanych, `*` = dowolna; kolumna,
+  `*` = wszystkie); reguły z warunkiem „kolumna = wartość” przed regułami bez warunku; reguła `Mask`, której
+  warunku nie da się sprawdzić (brak kolumny w wyniku), maskuje, a `Show` jest pomijana; bez pasującej reguły -
+  wykrywanie po nazwie kolumny (`is_sensitive_column_name`) i wartościach w pierwszych 500 wierszach
+  (`sensitive_value_kind`: e-mail, IPv4, PESEL/NIP) [masking.rs:MaskPlan].
+- Tryb MCP (`strict`): dodatkowo maskowany jest każdy tekst jawny tylko domyślnie, który nie jest UUID-em, datą,
+  wartością enuma ani liczbą; kolumna jawna wprost z reguły `Show` zostaje jawna [masking.rs:cell_text].
+- Reguły maskowania definiuje wyłącznie użytkownik (`settings.json`, pole `maskRules`); w kodzie nie ma reguł
+  domyślnych - bez zapisanych reguł działa tylko wykrywanie [config.rs:Settings].
+- MCP nie zmienia ustawień, reguł, trybu maskowania ani połączeń - most udostępnia tylko 7 narzędzi, a ich schematy
+  nie mają opcji maskowania [bridge.rs:handle_tool; mcp.rs:tools].
+- Odpowiedź MCP zawiera najwyżej `MCP_ROW_LIMIT` = 200 wierszy; `run_query` i `query_status` - zamaskowane,
+  `explain` - jawny plan zapytania [bridge.rs:status_response].
+- `query_status`, `cancel_query` i `put_in_editor` działają bez sprawdzania `mcp_enabled` [bridge.rs:handle_tool].
+- Hasła tylko w Menedżerze poświadczeń Windows (serwis `sql-client`, konto = id połączenia); `Connection` nie ma pola
+  hasła, interfejs dostaje tylko `has_password`, MCP - `ConnectionSummary` bez hosta, użytkownika i bazy
+  [config.rs; commands.rs:ConnectionView; bridge.rs:handle_tool].
+- Import pliku opcji mysql: każda grupa `client*` z hostem i użytkownikiem daje połączenie nazwane jak grupa;
+  brakujące wartości z `[client]`; wszystkie tylko do odczytu, limit 30 s - nazwę, tryb, limit i kolor ustawia
+  użytkownik; połączenie o tej samej nazwie jest zastępowane z zachowaniem id; treść pliku nie wraca do interfejsu
+  [config.rs:connections_from_option_file; commands.rs:import_option_file].
+- Token mostu jest nowym UUID przy każdym starcie aplikacji; żądanie z innym tokenem nie wykonuje narzędzia
+  [bridge.rs:start].
+- `put_in_editor`: tytuł zakładki skracany do 60 znaków; okno przywracane z minimalizacji, a gdy nie dostanie
+  fokusu - miga ikona na pasku zadań [bridge.rs:handle_tool, bring_to_front].
+- Instalacja do `%LOCALAPPDATA%\Programs\sql-client\sql-client.exe` ze skrótem `SQL Client.lnk` w menu Start, bez
+  uprawnień administratora; odinstalowanie nie usuwa konfiguracji [install.rs].
+
+## Side Effects
+
+- Pliki w `%APPDATA%\sql-client`: `connections.json`, `settings.json`, `history.jsonl` (dopisywany, nieprzycinany),
+  `bridge.json` (port i token mostu, nadpisywany przy starcie) [config.rs; engine.rs:add_history; bridge.rs:start].
+- Menedżer poświadczeń Windows: zapis, odczyt i usuwanie haseł połączeń [config.rs].
+- Połączenia z bazą: zapytania użytkownika i MCP w zadaniach w tle, `SELECT VERSION()`, `KILL QUERY`, odczyty
+  `information_schema` (schemat do podpowiedzi i `describe_schema`) [engine.rs].
+- Nasłuch TCP na `127.0.0.1` (port efemeryczny); proces `--mcp` łączy się z nim przy każdym wywołaniu narzędzia
+  [bridge.rs:start; mcp.rs:call_bridge].
+- Zdarzenia do interfejsu: `history-changed`, `put-in-editor`; zmiana stanu okna (przywrócenie, fokus, miganie)
+  [bridge.rs].
+- Instalacja: kopia `.exe`, `powershell` tworzący skrót, uruchomienie zainstalowanej kopii i zamknięcie bieżącej;
+  odinstalowanie: usunięcie skrótu i `cmd` usuwający katalog po 2 s [install.rs; commands.rs].
+
+## Verification
+
+- Run: `cargo test --manifest-path src-tauri/Cargo.toml --lib`

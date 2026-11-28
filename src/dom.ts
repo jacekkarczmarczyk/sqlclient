@@ -1,0 +1,176 @@
+type Child = Node | string | number | null | undefined | false;
+/** Obsługa zdarzenia z dowolnym typem zdarzenia (np. `MouseEvent`). */
+type Handler = (event: never) => unknown;
+type Attributes = Record<string, string | number | boolean | Handler | null | undefined>;
+
+/** Tworzy element: atrybuty `on…` jako obsługa zdarzeń, `class` i pozostałe jako atrybuty. */
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attributes: Attributes = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (value === null || value === undefined || value === false) {
+      continue;
+    }
+    if (name.startsWith('on') && typeof value === 'function') {
+      element.addEventListener(name.slice(2).toLowerCase(), value as EventListener);
+    } else if (name === 'value' && 'value' in element) {
+      (element as HTMLInputElement).value = String(value);
+    } else if (name === 'checked' && 'checked' in element) {
+      (element as HTMLInputElement).checked = Boolean(value);
+    } else {
+      element.setAttribute(name, value === true ? '' : String(value));
+    }
+  }
+  append(element, ...children);
+  return element;
+}
+
+export function append(parent: Element, ...children: Child[]): void {
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) {
+      continue;
+    }
+    parent.append(child instanceof Node ? child : String(child));
+  }
+}
+
+export function clear(element: Element): void {
+  element.replaceChildren();
+}
+
+export function toast(text: string): void {
+  const element = h('div', { class: 'toast' }, text);
+  document.body.append(element);
+  setTimeout(() => element.remove(), 2600);
+}
+
+export async function writeClipboard(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = h('textarea', { value: text, style: 'position:fixed;opacity:0' });
+    document.body.append(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+}
+
+/** Liczba całkowita z separatorami tysięcy; ułamkowa bez zaokrąglania. */
+export function formatNumber(value: number): string {
+  return Number.isInteger(value) ? value.toLocaleString('en-US') : String(value);
+}
+
+export function formatDuration(milliseconds: number): string {
+  return milliseconds < 1000 ? `${milliseconds} ms` : `${(milliseconds / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} s`;
+}
+
+/** Potwierdzenie w oknie aplikacji (zamiast `confirm()`). */
+export function askConfirm(title: string, text: string, confirmLabel: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let answered = false;
+    const answer = (value: boolean): void => {
+      answered = true;
+      resolve(value);
+      close();
+    };
+    const close = openDialog(title, h('div', { class: 'body' }, text), h('div', { class: 'foot' },
+      h('button', { class: 'btn', onclick: () => answer(false) }, 'Cancel'),
+      h('button', { class: 'btn danger', onclick: () => answer(true) }, confirmLabel)), { onClose: () => { if (!answered) resolve(false); } });
+  });
+}
+
+/** Pytanie o tekst w oknie aplikacji (zamiast `prompt()`). */
+export function askText(title: string, label: string, initial = ''): Promise<string | null> {
+  return new Promise((resolve) => {
+    let answered = false;
+    const input = h('input', { type: 'text', style: 'width:100%', value: initial });
+    const answer = (value: string | null): void => {
+      answered = true;
+      resolve(value);
+      close();
+    };
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') answer(input.value.trim() || null); });
+    const close = openDialog(title, h('div', { class: 'body' }, h('div', {}, label), input), h('div', { class: 'foot' },
+      h('button', { class: 'btn', onclick: () => answer(null) }, 'Cancel'),
+      h('button', { class: 'btn primary', onclick: () => answer(input.value.trim() || null) }, 'OK')), { onClose: () => { if (!answered) resolve(null); } });
+    input.focus();
+    input.select();
+  });
+}
+
+export interface ContextMenuItem {
+  label: string;
+  action: () => void;
+  disabled?: boolean;
+}
+
+/** Menu kontekstowe w miejscu kliknięcia; `null` w liście to separator. Zamyka się po wyborze, kliknięciu obok albo Escape. */
+export function openContextMenu(event: MouseEvent, items: (ContextMenuItem | null)[]): void {
+  event.preventDefault();
+  document.querySelectorAll('.context-menu').forEach((menu) => menu.remove());
+  const menu = h('div', { class: 'context-menu', style: `left:${event.clientX}px;top:${event.clientY}px` });
+  const close = (): void => {
+    menu.remove();
+    document.removeEventListener('mousedown', onOutside);
+    document.removeEventListener('keydown', onKey);
+  };
+  const onOutside = (outside: MouseEvent): void => {
+    if (!menu.contains(outside.target as Node)) {
+      close();
+    }
+  };
+  const onKey = (key: KeyboardEvent): void => {
+    if (key.key === 'Escape') {
+      close();
+    }
+  };
+  for (const item of items) {
+    if (item === null) {
+      menu.append(h('div', { class: 'sep' }));
+      continue;
+    }
+    menu.append(h('div', {
+      class: item.disabled ? 'item disabled' : 'item',
+      onclick: () => {
+        if (!item.disabled) {
+          close();
+          item.action();
+        }
+      },
+    }, item.label));
+  }
+  document.body.append(menu);
+  const rect = menu.getBoundingClientRect();
+  if (rect.right > window.innerWidth) {
+    menu.style.left = `${window.innerWidth - rect.width - 4}px`;
+  }
+  if (rect.bottom > window.innerHeight) {
+    menu.style.top = `${window.innerHeight - rect.height - 4}px`;
+  }
+  setTimeout(() => {
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
+/** Okno dialogowe; zwraca funkcję zamykającą. */
+export function openDialog(title: Child, body: HTMLElement, footer: HTMLElement | null, options: { wide?: boolean; onClose?: () => void } = {}): () => void {
+  const close = (): void => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey);
+    options.onClose?.();
+  };
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      close();
+    }
+  };
+  const overlay = h('div', { class: 'overlay', onmousedown: (event: Event) => { if (event.target === overlay) close(); } },
+    h('div', { class: options.wide ? 'dialog wide' : 'dialog' },
+      h('h3', {}, title, h('span', { class: 'spacer' }), h('button', { class: 'btn link', onclick: close }, '✕')),
+      body,
+      footer));
+  document.body.append(overlay);
+  document.addEventListener('keydown', onKey);
+  return close;
+}

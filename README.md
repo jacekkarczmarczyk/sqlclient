@@ -1,0 +1,58 @@
+# Klient SQL
+
+Program dla Windows do zapytań SQL na MySQL/MariaDB (z wymuszanym trybem tylko do odczytu) z maskowaniem danych
+wrażliwych przy kopiowaniu i serwerem MCP dla Claude. Tauri 2: backend w Ruście (`src-tauri/`), interfejs
+w TypeScript z CodeMirror 6 (`src/`).
+
+## Budowanie
+
+```
+pnpm install
+pnpm tauri build --no-bundle      # jeden plik: src-tauri/target/release/sql-client.exe
+pnpm tauri dev                    # tryb deweloperski
+pnpm test                         # testy interfejsu (vitest)
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+## Baza testowa
+
+MariaDB w Dockerze z fikcyjnymi danymi prostego sklepu (`test-db/seed.sql`, ładowany przy pierwszym starcie
+kontenera): klienci, pracownicy, zamówienia, ustawienia z sekretami, klucze API i wiersz z wartościami różnych typów.
+
+```
+docker compose -f test-db/docker-compose.yml up -d     # 127.0.0.1:3399, baza sql_client_test, użytkownik root
+docker compose -f test-db/docker-compose.yml down -v   # usunięcie razem z danymi
+```
+
+Hasło jest w `test-db/docker-compose.yml` (dotyczy tylko tej lokalnej bazy).
+
+## Działanie
+
+- **Połączenia** w `%APPDATA%\sql-client\connections.json` (bez haseł); hasła w Menedżerze poświadczeń Windows.
+  Import z pliku opcji klienta mysql: każda grupa `[client…]` z hostem i użytkownikiem daje połączenie nazwane jak
+  grupa, domyślnie tylko do odczytu (nazwę, tryb, limit i kolor ustawiasz w aplikacji); plik czyta program.
+- **Tylko do odczytu**: sesja `READ ONLY`, limit czasu zapytania w bazie i sprawdzenie zapytania przed wysłaniem -
+  jedno zapytanie zaczynające się od SELECT, WITH, SHOW, DESCRIBE albo EXPLAIN, bez słów zmieniających dane.
+- **Wykonywanie**: zaznaczony fragment albo zapytanie pod kursorem; kilka zapytań w zaznaczeniu wykonuje się po
+  kolei, każde z własną zakładką wyniku (błąd przerywa kolejne).
+- **Wyniki**: do 100 000 wierszy w pamięci, stronicowanie, sortowanie po kolumnach (Ctrl - kilka), zaznaczanie
+  wierszy.
+- **Maskowanie** przy „Copy masked” i w MCP: reguły (tabela, kolumna, opcjonalny warunek
+  „kolumna = wartość”, maskuj / jawnie) definiowane przez użytkownika w aplikacji i zapisywane w
+  `%APPDATA%\sql-client\settings.json` (domyślnie brak reguł), a bez pasującej reguły - wykrywanie po nazwach kolumn
+  i wartościach (e-mail, IP, PESEL, NIP). W MCP dodatkowo maskowany jest tekst wolny.
+- **Historia** zapytań użytkownika i Claude w `%APPDATA%\sql-client\history.jsonl`.
+- **Instalacja**: uruchomiony spoza `%LOCALAPPDATA%\Programs\sql-client` pyta „Uruchom / Zainstaluj”.
+
+## MCP
+
+Ten sam plik z argumentem `--mcp` działa jako serwer MCP na stdio i łączy się z uruchomioną aplikacją przez lokalny
+port (`%APPDATA%\sql-client\bridge.json`). Dodanie do Claude Code:
+
+```
+claude mcp add --scope user sql-client -- "<ścieżka>\sql-client.exe" --mcp
+```
+
+Narzędzia: `list_connections`, `run_query`, `explain`, `query_status`, `cancel_query`, `describe_schema`,
+`put_in_editor`. Zapytania Claude są w historii aplikacji, wyniki wracają zamaskowane (do 200 wierszy), a ustawień
+maskowania i połączeń MCP nie zmienia.

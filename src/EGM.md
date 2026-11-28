@@ -1,0 +1,73 @@
+# src - interfejs aplikacji (TypeScript)
+
+## Overview
+
+Interfejs okna aplikacji: zakładki edytora SQL (CodeMirror 6), wykonywanie zaznaczenia albo zapytania pod kursorem,
+wyniki w zakładkach z tabelą, stronicowaniem, sortowaniem i zaznaczaniem wierszy, wyniki skalarne pod zapytaniem,
+formatowanie SQL, podkreślanie błędów składni oraz okna połączeń, reguł maskowania, kopiowania zamaskowanego,
+historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backendzie
+([../src-tauri/src/EGM.md](../src-tauri/src/EGM.md)); tu są tylko wywołania komend Tauri.
+
+## Interface
+
+- `api` - opakowanie `invoke` na komendy backendu: `list_connections`, `save_connection`, `delete_connection`,
+  `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`, `get_page`,
+  `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`,
+  `schema_completion`, `install_status`, `install_app`, `uninstall_app`, `mcp_info`; typy odpowiedzi
+  (`Connection`, `QueryStatus`, `Page`, `MaskRule`, `Settings`, `HistoryEntry`…) i `errorText` [api.ts].
+- `main.ts:start` - punkt wejścia: montuje UI w `#app`, odtwarza zakładki, nasłuchuje zdarzeń Tauri `put-in-editor`
+  (`{sql, connectionId, title}`) i `history-changed` [main.ts:start].
+- Skróty: Ctrl+Enter - uruchom, Ctrl+Shift+E - EXPLAIN, Ctrl+Alt+F - formatuj [editor.ts:createEditor];
+  Ctrl+Shift+C - kopiuj zamaskowany Markdown aktywnego wyniku [main.ts:start].
+- Menu zakładki (prawy przycisk): Rename…, Close, Close Others, Close Tabs to the Left/Right, Close All; dwuklik -
+  zmiana nazwy [main.ts:openTabMenu].
+- Okna: `openConnectionsDialog`, `openMaskedCopyDialog`, `openRulesDialog`, `openHistoryDialog`, `openMcpDialog`,
+  `maybeAskInstall` [dialogs.ts].
+- `ResultTab` - jedno wykonane zapytanie: `run`, `cancel`, `loadPage`, `refreshColumnStates`, `release`,
+  `rowsForCopy`, `scalar`, `render` [results.ts:ResultTab].
+- `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `showInlineResults`,
+  `showErrorMarks`, `format` [editor.ts].
+- `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts].
+- Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
+  `askConfirm`, `askText`, `openContextMenu`, `openDialog` [dom.ts].
+
+## Invariants
+
+- Wykonanie: z zaznaczeniem - wszystkie zapytania z zaznaczenia po kolei, każde z osobną zakładką wyniku; bez
+  zaznaczenia - zapytanie pod kursorem; pierwszy błąd przerywa resztę (`skipped`) [main.ts:runStatements].
+- EXPLAIN dotyczy tylko pierwszego zapytania i nie dostaje wyniku skalarnego ani podkreślenia błędu
+  [main.ts:runStatements].
+- Podział na zapytania pomija średniki w literałach `'…'`, `"…"`, identyfikatorach `` `…` `` i komentarzach `--`, `#`,
+  `/* */`; zapytania puste i same komentarze są pomijane [splitter.ts:splitStatements].
+- Wynik skalarny pod zapytaniem tylko dla jednej kolumny i jednego wiersza; NULL jako szare `NULL` kursywą (inaczej
+  niż tekst „NULL”); wartość dłuższa niż 120 znaków albo wielowierszowa - zwinięta z „show all”; przycisk „copy”
+  kopiuje wartość bez maskowania [results.ts:ResultTab.scalar; editor.ts:InlineResultWidget].
+- Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].
+- Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort].
+- Zamknięcie wszystkich zakładek zostawia nową pustą zakładkę - program działa dalej [main.ts:closeEditorTabs].
+- Nazwy zakładek (także z `put-in-editor`) skracane do 60 znaków [main.ts:renameEditorTab].
+- Kliknięcie znacznika maskowania w nagłówku zastępuje bezwarunkową regułę tej tabeli i kolumny: `mask` dla kolumny
+  jawnej, `show` dla maskowanej [main.ts:toggleColumnRule].
+- Okno „Copy masked” zawsze kopiuje zamaskowane; podgląd do 8 wierszy [dialogs.ts:openMaskedCopyDialog].
+- Formatowanie: dialekt MariaDB, słowa kluczowe, funkcje i typy wielkimi literami, wcięcie 2 spacje; bez
+  zaznaczenia cała zakładka [format.ts:formatSql; editor.ts:SqlEditor.format].
+- Błąd składni: z komunikatu „near '…' at line N” podkreślany jest pierwszy token fragmentu w linii N zapytania,
+  pusty fragment - koniec zapytania, nieznaleziony - cała linia [sqlError.ts:locateSyntaxError].
+- Pytanie o instalację tylko w buildzie produkcyjnym, raz na uruchomienie, gdy nie działa zainstalowana kopia
+  i nie wybrano „don't ask again” [dialogs.ts:maybeAskInstall].
+- Hasło połączenia jest wysyłane do backendu tylko po wpisaniu; puste pole zostawia zapisane hasło
+  [dialogs.ts:openConnectionsDialog].
+
+## Side Effects
+
+- `localStorage`: `sql-client.tabs` (tytuł, połączenie i treść zakładek), `sql-client.pageSize`; błędy pamięci są
+  pomijane [main.ts:STORAGE_KEY, PAGE_SIZE_KEY].
+- `sessionStorage`: `sql-client.installAsked` [dialogs.ts:maybeAskInstall].
+- Schowek: kopiowanie wyników, wartości skalarnych i komendy MCP [dom.ts:writeClipboard].
+- Trwałe zmiany przez backend: `save_settings` (reguły i tryb maskowania, pytanie o instalację), `save_connection`,
+  `delete_connection`, `import_option_file`, `install_app`, `uninstall_app` [dialogs.ts; main.ts:toggleColumnRule].
+- Listenery na `document`: skróty klawiszowe, zamykanie menu, okien i menu kontekstowego [main.ts; dom.ts].
+
+## Verification
+
+- Run: `pnpm test` (vitest: `splitter`, `format`, `sqlError`) i `pnpm build` (type-check i build).

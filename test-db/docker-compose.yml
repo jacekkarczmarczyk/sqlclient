@@ -1,0 +1,14 @@
+# Baza testowa Klienta SQL z fikcyjnymi danymi (bez danych z produkcji). Hasło tylko do tej lokalnej bazy.
+# Start: docker compose -f tools/sql-client/test-db/docker-compose.yml up -d
+# Usunięcie razem z danymi: docker compose -f tools/sql-client/test-db/docker-compose.yml down -v
+services:
+  sql-client-test-db:
+    image: mariadb:11.8
+    container_name: sql-client-test-db
+    environment:
+      MARIADB_ROOT_PASSWORD: SqlClientTest-2026
+      MARIADB_DATABASE: sql_client_test
+    ports:
+      - "127.0.0.1:3399:3306"
+    volumes:
+      - ./seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
