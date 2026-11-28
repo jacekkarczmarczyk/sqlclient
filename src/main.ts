@@ -1,7 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings } from './api';
 import { maybeAskInstall, openClearHistoryDialog, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
-import { append, askText, clear, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
+import { append, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
 import { splitStatements, Statement, statementAt } from './splitter';
@@ -280,16 +280,13 @@ function renderTopbar(): void {
   clear(topbar);
   const tab = currentTab();
   const connection = connectionById(tab?.connectionId ?? '');
-  const select = h('select', {
-    onchange: (event: Event) => {
-      tab.connectionId = (event.target as HTMLSelectElement).value;
-      saveTabs();
-      void loadSchema(tab.connectionId);
-      renderAll();
-    },
-  }, ...connections.map((item) => h('option', { value: item.id, selected: item.id === tab?.connectionId }, `${item.name}${item.readOnly ? ' - read-only' : ''}${item.database ? ` (${item.database})` : ''}`)));
+  const select: HTMLButtonElement = h('button', {
+    class: 'btn icon-btn',
+    title: 'Connection of this tab',
+    onclick: (): void => openMenuBelow(select, connectionMenuItems((picked) => switchConnection(tab, picked.id))),
+  }, connection ? connectionSwatch(connection, false) : null, connection?.name ?? 'Choose a connection', '▾');
   append(topbar,
-    h('span', { class: 'app' }, 'SQL Client'),
+    h('span', { class: 'app' }, 'Connection'),
     connections.length > 0 ? select : h('button', { class: 'btn primary', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Add connection'),
     connection?.readOnly ? h('span', { class: 'chip', style: `background:${connection.color}`, title: 'READ ONLY session; only SELECT, SHOW, DESCRIBE and EXPLAIN' }, 'read-only') : null,
     connection ? h('span', { class: 'chip', title: 'Query time limit' }, `limit ${connection.timeoutSeconds} s`) : null,
@@ -364,23 +361,39 @@ function openCopyMenu(anchor: HTMLElement): void {
 const copyButton: HTMLButtonElement = h('button', { class: 'btn icon-btn', onclick: (): void => openCopyMenu(copyButton) }, icons.copy(), 'Copy ▾');
 
 /** Menu strzałki przy Run: wybór połączenia zmienia połączenie zakładki (baner i chipy razem z nim) i uruchamia zapytanie. */
-function openRunOnMenu(anchor: HTMLElement): void {
+/** Kolor połączenia jak w oknie Connections; z białą ramką dla bieżącego. */
+function connectionSwatch(connection: ConnectionView, current: boolean): HTMLElement {
+  return h('span', { class: current ? 'swatch sel' : 'swatch', style: `background:${connection.color};width:12px;height:12px;margin:0;cursor:inherit` });
+}
+
+/** Pozycje menu połączeń (górny pasek i strzałka przy Run): kolor, nazwa, „read-only” po prawej. */
+function connectionMenuItems(onPick: (connection: ConnectionView) => void): ContextMenuItem[] {
   const tab = currentTab();
-  openMenuBelow(anchor, connections.map((connection) => ({
-    // Kolor połączenia jak w oknie Connections; bieżące połączenie z białą ramką.
-    icon: h('span', { class: connection.id === tab.connectionId ? 'swatch sel' : 'swatch', style: `background:${connection.color};width:12px;height:12px;margin:0;cursor:inherit` }),
+  return connections.map((connection) => ({
+    icon: connectionSwatch(connection, connection.id === tab.connectionId),
     label: connection.name,
     shortcut: connection.readOnly ? 'read-only' : undefined,
-    action: () => {
-      if (tab.connectionId !== connection.id) {
-        tab.connectionId = connection.id;
-        saveTabs();
-        void loadSchema(connection.id);
-        renderAll();
-      }
-      void runStatements(false);
-    },
-  })));
+    action: () => onPick(connection),
+  }));
+}
+
+/** Zmienia połączenie zakładki (chipy i podpowiedzi schematu razem z nim). */
+function switchConnection(tab: EditorTab, connectionId: string): void {
+  if (tab.connectionId !== connectionId) {
+    tab.connectionId = connectionId;
+    saveTabs();
+    void loadSchema(connectionId);
+    renderAll();
+  }
+}
+
+/** Menu strzałki przy Run: wybór połączenia zmienia połączenie zakładki i uruchamia zapytanie. */
+function openRunOnMenu(anchor: HTMLElement): void {
+  const tab = currentTab();
+  openMenuBelow(anchor, connectionMenuItems((connection) => {
+    switchConnection(tab, connection.id);
+    void runStatements(false);
+  }));
 }
 
 function renderToolbar(): void {
