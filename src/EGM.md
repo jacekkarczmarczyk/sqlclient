@@ -131,8 +131,10 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   [results.ts:renderStatus, render; styles.css:.status, .result-error].
 - Wynik z kolumnami bez reguły, których wartości wyglądają na dane wrażliwe (stan `candidate`, znacznik „⚠ not
   masked”), ma nad tabelą pasek z ich nazwami i „Configure…” - okno z checkboxem dla każdej kolumny i opisem stanu
-  (maskowana regułą, zależna od wiersza, jawna regułą, bez reguły, kandydat); zmiana zapisuje bezwarunkową regułę
-  [results.ts:render; dialogs.ts:openColumnMaskingDialog, renderColumnMaskList; main.ts:toggleColumnRule].
+  (maskowana regułą, zależna od wiersza, jawna regułą, bez reguły, kandydat, tylko ta zakładka); checkboxy zmieniają
+  tylko wybór, zapis przyciskiem: „Apply to this tab” - reguły tylko tej zakładki wyników (`ResultTab.maskOverrides`,
+  wysyłane jako `tabRules` do `column_states` i `copy_text` przed regułami użytkownika; nie zapisywane, bez MCP),
+  „Save as rules” - bezwarunkowe reguły użytkownika [results.ts:render; dialogs.ts:openColumnMaskingDialog].
 - Okno Masking rules: „Add default rules…” pokazuje reguły domyślne, których jeszcze nie ma, z checkboxami (domyślnie
   wszystkie) i dopisuje zaznaczone do listy (zapis przyciskiem Save); w tym oknie reguł się nie edytuje
   [dialogs.ts:openDefaultRulesDialog].

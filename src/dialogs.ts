@@ -154,16 +154,84 @@ async function renderColumnMaskList(container: HTMLElement, tab: ResultTab, togg
   });
 }
 
-/** Maskowanie kolumn wyniku (Configure przy pasku o możliwych danych wrażliwych); zmiany zapisują reguły. */
-export async function openColumnMaskingDialog(tab: ResultTab, toggleColumnRule: (index: number) => Promise<void>): Promise<void> {
-  const columns = h('div', { class: 'cols' });
-  const refresh = (): Promise<void> => renderColumnMaskList(columns, tab, toggleColumnRule, refresh);
-  const body = h('div', { class: 'body' },
-    h('div', { class: 'kbd' }, 'A checked column is masked when copying and in MCP. A change saves a masking rule for this table and column; rules with conditions or patterns are edited in "Masking rules". "Not masked" with ⚠ means the values look like sensitive data (e-mail, IP, PESEL/NIP), but no rule masks the column.'),
-    columns);
+/**
+ * Maskowanie kolumn wyniku (Configure przy pasku o możliwych danych wrażliwych). Checkboxy zmieniają tylko wybór;
+ * zapis dopiero przyciskiem: „Apply to this tab” - reguły tylko tej zakładki wyników (`maskOverrides`, bez MCP),
+ * „Save as rules” - bezwarunkowe reguły użytkownika dla zmienionych kolumn (wtedy reguły zakładki dla nich znikają).
+ */
+export async function openColumnMaskingDialog(tab: ResultTab, onRulesSaved: () => Promise<void>): Promise<void> {
+  const outcome = tab.status?.outcome;
+  if (!outcome) {
+    return;
+  }
+  await tab.refreshColumnStates();
+  const isMasked = (index: number): boolean => tab.columnStates[index]?.state === 'masked' || tab.columnStates[index]?.state === 'conditional';
+  const sameColumn = (rule: MaskRule, table: string, column: string): boolean =>
+    rule.whenColumn === '' && rule.table.toLowerCase() === table.toLowerCase() && rule.column.toLowerCase() === column.toLowerCase();
+  const wanted = outcome.columns.map((_, index) => isMasked(index));
+  const changed = (): number[] => wanted.flatMap((masked, index) => masked !== isMasked(index) ? [index] : []);
+  const message = h('div', { class: 'message' });
+
+  const list = h('div', { class: 'cols' });
+  const render = (): void => {
+    clear(list);
+    outcome.columns.forEach((column, index) => {
+      const state = tab.columnStates[index];
+      const reason = state?.reason ?? '';
+      const onTab = tab.maskOverrides.some((rule) => sameColumn(rule, column.table, column.name));
+      const description = wanted[index] !== isMasked(index) ? (wanted[index] ? 'will be masked' : 'will not be masked')
+        : onTab ? `this tab only: ${isMasked(index) ? 'masked' : 'not masked'}`
+          : state?.state === 'masked' ? `masked: ${reason}`
+            : state?.state === 'conditional' ? `depends on the row: ${reason}`
+              : state?.state === 'candidate' ? `⚠ not masked - ${reason}`
+                : reason === 'no rule' ? 'not masked (no rule)' : `shown: ${reason}`;
+      list.append(h('label', { class: state?.state === 'candidate' && wanted[index] === isMasked(index) ? 'candidate' : wanted[index] !== isMasked(index) ? 'changed' : '' },
+        h('input', { type: 'checkbox', checked: wanted[index], onchange: (event: Event) => { wanted[index] = (event.target as HTMLInputElement).checked; render(); } }),
+        h('span', { class: 'mono' }, column.table ? h('span', { class: 'muted' }, `${column.table}.`) : null, column.name, column.table ? null : h('span', { class: 'muted' }, ' (expression)')),
+        h('span', { class: 'kbd' }, description)));
+    });
+  };
+  render();
+
+  const ruleFor = (index: number): MaskRule => {
+    const column = outcome.columns[index];
+    return { table: column.table, column: column.name, whenColumn: '', whenValue: '', action: wanted[index] ? 'mask' : 'show' };
+  };
   let close = (): void => {};
-  close = openDialog('Masking of result columns', body, h('div', { class: 'foot' }, h('button', { class: 'btn primary', onclick: () => close() }, 'Close')));
-  await refresh();
+  const applyToTab = async (): Promise<void> => {
+    for (const index of changed()) {
+      const rule = ruleFor(index);
+      tab.maskOverrides = [...tab.maskOverrides.filter((other) => !sameColumn(other, rule.table, rule.column)), rule];
+    }
+    await tab.refreshColumnStates();
+    close();
+  };
+  const saveAsRules = async (): Promise<void> => {
+    try {
+      const settings = await api.getSettings();
+      let rules = settings.maskRules;
+      for (const index of changed()) {
+        const rule = ruleFor(index);
+        rules = [...rules.filter((other) => !sameColumn(other, rule.table, rule.column)), rule];
+        tab.maskOverrides = tab.maskOverrides.filter((other) => !sameColumn(other, rule.table, rule.column));
+      }
+      await api.saveSettings({ ...settings, maskRules: rules });
+      await onRulesSaved();
+      close();
+    } catch (error) {
+      message.textContent = errorText(error);
+    }
+  };
+  const body = h('div', { class: 'body' },
+    h('div', { class: 'kbd' }, 'A checked column is masked when copying. "Apply to this tab" changes only this result tab (not saved, not used by MCP); "Save as rules" saves masking rules for these tables and columns, used everywhere including MCP. ⚠ means the values look like sensitive data (e-mail, IP, PESEL/NIP), but no rule masks the column.'),
+    list);
+  const footer = h('div', { class: 'foot' },
+    message,
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+    h('button', { class: 'btn', onclick: () => void applyToTab() }, 'Apply to this tab'),
+    h('button', { class: 'btn primary', onclick: () => void saveAsRules() }, 'Save as rules'));
+  close = openDialog('Masking of result columns', body, footer);
 }
 
 /** Wybór reguł domyślnych do dodania (domyślnie wszystkie); reguły już obecne są pominięte. Reguł się tu nie edytuje. */
@@ -203,7 +271,7 @@ export async function openMaskedCopyDialog(tab: ResultTab, toggleColumnRule: (in
   const refresh = async (): Promise<void> => {
     await renderColumnMaskList(columns, tab, toggleColumnRule, refresh);
     const rows = tab.rowsForCopy(scope);
-    const text = await api.copyText(tab.resultId!, format, rows ? rows.slice(0, 8) : (tab.page?.rowIndexes ?? []).slice(0, 8), true);
+    const text = await api.copyText(tab.resultId!, format, rows ? rows.slice(0, 8) : (tab.page?.rowIndexes ?? []).slice(0, 8), true, tab.maskOverrides);
     preview.textContent = text;
   };
 
@@ -231,7 +299,7 @@ export async function openMaskedCopyDialog(tab: ResultTab, toggleColumnRule: (in
     h('span', { class: 'kbd', style: 'margin-right:auto' }, 'Only columns covered by masking rules are masked. ⚠ marks columns whose values look like e-mail, IP, PESEL or NIP but have no rule.'),
     h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
     h('button', { class: 'btn primary', onclick: async () => {
-      await writeClipboard(await api.copyText(tab.resultId!, format, tab.rowsForCopy(scope), true));
+      await writeClipboard(await api.copyText(tab.resultId!, format, tab.rowsForCopy(scope), true, tab.maskOverrides));
       toast('Copied with masking');
       close();
     } }, 'Copy'));

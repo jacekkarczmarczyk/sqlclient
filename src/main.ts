@@ -70,7 +70,7 @@ const host: ResultHost = {
     h('button', { class: 'btn icon-btn', title: 'Run the same query again on the same connection, in this tab', onclick: () => void rerunResult(result) }, icons.refresh(), 'Run again'),
     ...(result.resultId ? [copyButton] : []),
   ],
-  configureMasking: (result) => void openColumnMaskingDialog(result, (index) => toggleResultColumnRule(result, index)),
+  configureMasking: (result) => void openColumnMaskingDialog(result, refreshAllColumnStates),
 };
 
 /** Przełącza regułę kolumny wyniku o danym indeksie (okna maskowania i kopiowania zamaskowanego). */
@@ -351,7 +351,7 @@ async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked
     return;
   }
   try {
-    await writeClipboard(await api.copyText(result.resultId, format, result.rowsForCopy(scope), masked));
+    await writeClipboard(await api.copyText(result.resultId, format, result.rowsForCopy(scope), masked, result.maskOverrides));
     toast(masked ? 'Copied with masking' : 'Copied');
   } catch (error) {
     toast(errorText(error));

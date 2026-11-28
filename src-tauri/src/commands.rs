@@ -3,7 +3,7 @@
 use crate::config::{self, Connection, Settings};
 use crate::engine::{format_rows, Engine, HistoryEntry, Page, QueryStatus, SortKey, Source, TableOpened};
 use crate::install::{self, InstallStatus};
-use crate::masking::ColumnMaskState;
+use crate::masking::{ColumnMaskState, MaskRule};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -137,8 +137,9 @@ pub fn release_result(engine: EngineState<'_>, result_id: String) {
 }
 
 #[tauri::command]
-pub fn column_states(engine: EngineState<'_>, result_id: String) -> Result<Vec<ColumnMaskState>, String> {
-    engine.column_states(&result_id)
+/// `tab_rules` - reguły tylko tej zakładki wyników (Configure → „Apply to this tab”), przed regułami użytkownika.
+pub fn column_states(engine: EngineState<'_>, result_id: String, tab_rules: Option<Vec<MaskRule>>) -> Result<Vec<ColumnMaskState>, String> {
+    engine.column_states(&result_id, &tab_rules.unwrap_or_default())
 }
 
 #[derive(Deserialize)]
@@ -150,14 +151,17 @@ pub struct CopyRequest {
     /// Indeksy wierszy (strona albo zaznaczenie); brak - cały wynik.
     pub row_indexes: Option<Vec<usize>>,
     pub masked: bool,
+    /// Reguły tylko tej zakładki wyników, sprawdzane przed regułami użytkownika.
+    #[serde(default)]
+    pub tab_rules: Vec<MaskRule>,
 }
 
 #[tauri::command]
 pub fn copy_text(engine: EngineState<'_>, request: CopyRequest) -> Result<String, String> {
     let settings = config::load_settings()?;
     let (columns, rows) = engine.rows_for(&request.result_id, request.row_indexes.as_deref(), None)?;
-    let rules = request.masked.then_some(settings.mask_rules.as_slice());
-    Ok(format_rows(&columns, &rows, &request.format, rules, settings.mask_mode))
+    let rules: Vec<MaskRule> = request.tab_rules.iter().chain(settings.mask_rules.iter()).cloned().collect();
+    Ok(format_rows(&columns, &rows, &request.format, request.masked.then_some(rules.as_slice()), settings.mask_mode))
 }
 
 /// Reguły domyślne do okna „Add default rules” (użytkownik wybiera, które dodać).

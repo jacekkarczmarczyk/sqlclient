@@ -798,11 +798,13 @@ impl Engine {
     }
 
     /// Stan maskowania kolumn wyniku według bieżących reguł - do nagłówków tabeli i okna kopiowania.
-    pub fn column_states(&self, result_id: &str) -> Result<Vec<ColumnMaskState>, String> {
+    /// `tab_rules` - reguły tylko tej zakładki wyników (interfejs), sprawdzane przed regułami użytkownika.
+    pub fn column_states(&self, result_id: &str, tab_rules: &[MaskRule]) -> Result<Vec<ColumnMaskState>, String> {
         let settings = config::load_settings()?;
         let (columns, rows) = self.rows_for(result_id, None, Some(500))?;
         let references: Vec<ColumnRef> = columns.iter().map(ColumnInfo::reference).collect();
-        let plan = MaskPlan::new(&references, &rows, &settings.mask_rules);
+        let rules: Vec<MaskRule> = tab_rules.iter().chain(settings.mask_rules.iter()).cloned().collect();
+        let plan = MaskPlan::new(&references, &rows, &rules);
         Ok((0..columns.len()).map(|column| plan.column_state(column)).collect())
     }
 

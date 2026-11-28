@@ -143,9 +143,10 @@ export const api = {
   cancelQuery: (queryId: string) => invoke<void>('cancel_query', { queryId }),
   getPage: (resultId: string, page: number, pageSize: number, sort: SortKey[]) => invoke<Page>('get_page', { resultId, page, pageSize, sort }),
   releaseResult: (resultId: string) => invoke<void>('release_result', { resultId }),
-  columnStates: (resultId: string) => invoke<ColumnMaskState[]>('column_states', { resultId }),
-  copyText: (resultId: string, format: CopyFormat, rowIndexes: number[] | null, masked: boolean) =>
-    invoke<string>('copy_text', { request: { resultId, format, rowIndexes, masked } }),
+  /** `tabRules` - reguły tylko tej zakładki wyników, sprawdzane przed regułami użytkownika. */
+  columnStates: (resultId: string, tabRules: MaskRule[] = []) => invoke<ColumnMaskState[]>('column_states', { resultId, tabRules }),
+  copyText: (resultId: string, format: CopyFormat, rowIndexes: number[] | null, masked: boolean, tabRules: MaskRule[] = []) =>
+    invoke<string>('copy_text', { request: { resultId, format, rowIndexes, masked, tabRules } }),
   getSettings: () => invoke<Settings>('get_settings'),
   defaultMaskRules: () => invoke<MaskRule[]>('default_mask_rules'),
   saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),

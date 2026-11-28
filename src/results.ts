@@ -1,4 +1,4 @@
-import { api, ColumnMaskState, errorText, Page, QueryOutcome, QueryStatus, SortKey } from './api';
+import { api, ColumnMaskState, errorText, MaskRule, Page, QueryOutcome, QueryStatus, SortKey } from './api';
 import { clear, formatDuration, formatNumber, h, selectableBlock, svgIcon, toast } from './dom';
 import { parsePlan, Plan } from './plan';
 import { renderJson, renderPlan } from './planView';
@@ -32,6 +32,11 @@ export class ResultTab {
   sort: SortKey[] = [];
   selected = new Set<number>();
   columnStates: ColumnMaskState[] = [];
+  /**
+   * Reguły maskowania tylko tej zakładki (Configure → „Apply to this tab”): przed regułami użytkownika przy stanie
+   * kolumn i kopiowaniu; nie zapisywane i nie dotyczą MCP.
+   */
+  maskOverrides: MaskRule[] = [];
   /** Tabela otwarta z panelu schematu - stronicowanie po stronie serwera; `null` - zwykłe zapytanie. */
   table: string | null = null;
   /** Czy liczba wierszy tabeli jest dokładna (po COUNT(*)), a nie szacowana. */
@@ -117,7 +122,7 @@ export class ResultTab {
         }
         // Najpierw strona: dla tabeli z serwera stan maskowania liczy się z wierszy bieżącej strony.
         const page = await api.getPage(outcome.resultId, 0, this.host.pageSize(), this.sort);
-        this.columnStates = await api.columnStates(outcome.resultId);
+        this.columnStates = await api.columnStates(outcome.resultId, this.maskOverrides);
         // Nowa strona i koniec wyciszenia razem - render nie miesza kolumn starego wyniku z wierszami nowego.
         this.page = page;
         this.pageIndex = page.page;
@@ -275,7 +280,7 @@ export class ResultTab {
 
   async refreshColumnStates(): Promise<void> {
     if (this.resultId) {
-      this.columnStates = await api.columnStates(this.resultId);
+      this.columnStates = await api.columnStates(this.resultId, this.maskOverrides);
       this.host.changed(this);
     }
   }
