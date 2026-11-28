@@ -16,7 +16,9 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+/* Interfejs nie daje się zaznaczać jak tekst; zaznaczać można tylko treść: SQL, dane, pola, podglądy i komunikaty błędów. */
+.cm-editor, input, textarea, .grid td:not(.rn), pre, code, table.simple td.sql, .status .error, .dialog .message { user-select: text; }
 #app { height: 100%; display: flex; flex-direction: column; }
 button, select, input, textarea { font: inherit; }
 

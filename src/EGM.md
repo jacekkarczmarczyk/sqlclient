@@ -74,6 +74,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Uruchomienie usuwa tylko wyniki skalarne uruchamianych zapytań; wyniki pod pozostałymi zostają, przesuwają się
   przy edycji i znikają razem z usuniętym zapytaniem; EXPLAIN ich nie zmienia [main.ts:runStatements;
   editor.ts:inlineResultsField].
+- Interfejs (zakładki, przyciski, paski, nagłówki, menu) nie daje się zaznaczać jak tekst; zaznaczać można edytor,
+  komórki wyników, pola formularzy, `pre`/`code`, SQL w historii i komunikaty błędów [styles.css:body].
 - Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].
 - Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort].
 - Zamknięcie wszystkich zakładek zostawia nową pustą zakładkę - program działa dalej [main.ts:closeEditorTabs].
