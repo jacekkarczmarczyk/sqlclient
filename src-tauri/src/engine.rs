@@ -852,10 +852,11 @@ impl Engine {
         let connection = self.connection(connection_id)?;
         let mut conn = self.prepared_connection(&connection).await?;
         let Some(table) = table else {
-            let sql = "SELECT TABLE_NAME, TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME";
-            let rows: Vec<(String, Option<u64>)> = conn.query(sql).await.map_err(|error| error.to_string())?;
+            // Rozmiar: dane + indeksy ze statystyk tabeli (dla InnoDB szacunek, jak TABLE_ROWS); dla widoku NULL.
+            let sql = "SELECT TABLE_NAME, TABLE_ROWS, DATA_LENGTH + INDEX_LENGTH FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME";
+            let rows: Vec<(String, Option<u64>, Option<u64>)> = conn.query(sql).await.map_err(|error| error.to_string())?;
             return Ok(serde_json::json!({
-                "tables": rows.into_iter().map(|(name, estimated_rows)| serde_json::json!({"name": name, "estimatedRows": estimated_rows})).collect::<Vec<_>>()
+                "tables": rows.into_iter().map(|(name, estimated_rows, size_bytes)| serde_json::json!({"name": name, "estimatedRows": estimated_rows, "sizeBytes": size_bytes})).collect::<Vec<_>>()
             }));
         };
         let columns_sql = "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION";

@@ -64,6 +64,18 @@ export function formatDuration(milliseconds: number): string {
   return milliseconds < 1000 ? `${milliseconds} ms` : `${(milliseconds / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} s`;
 }
 
+/** Rozmiar w B / KB / MB / GB / TB (po 1024); poniżej 10 jednostek z jednym miejscem po przecinku. */
+export function formatBytes(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value.toLocaleString('en-US', { maximumFractionDigits: unit > 0 && value < 10 ? 1 : 0 })} ${units[unit]}`;
+}
+
 /** Potwierdzenie w oknie aplikacji (zamiast `confirm()`). */
 export function askConfirm(title: string, text: string, confirmLabel: string): Promise<boolean> {
   return new Promise((resolve) => {

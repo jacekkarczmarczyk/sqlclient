@@ -123,7 +123,8 @@ export interface TableOpened {
 }
 
 export interface SchemaTables {
-  tables: { name: string; estimatedRows: number | null }[];
+  /** `sizeBytes` - dane + indeksy ze statystyk tabeli (szacunek); dla widoku null. */
+  tables: { name: string; estimatedRows: number | null; sizeBytes: number | null }[];
 }
 
 /** Kolumna z listy wszystkich kolumn bazy (szukanie w panelu schematu). */

@@ -1,5 +1,5 @@
 import { api, errorText, SchemaColumn, SchemaTables, TableDescription } from './api';
-import { clear, h, icons } from './dom';
+import { clear, formatBytes, h, icons } from './dom';
 import { isEmptyFilter, matchesColumn, matchesTable, matchRanges, parseSchemaFilter, SchemaFilter } from './schemaFilter';
 
 /** Panel schematu bazy po prawej: tabele połączenia, po rozwinięciu kolumny, indeksy i klucze obce. */
@@ -185,6 +185,21 @@ export function createSchemaPanel(onOpenTable: (table: string) => void, onTableM
         h('span', { class: 'schema-type' }, `→ ${reference.column}`)))));
   };
 
+  /** Szacowana liczba wierszy i rozmiar (dane + indeksy) w wierszu tabeli, skrótowo; dokładnie w podpowiedzi. */
+  const tableStats = (table: SchemaTables['tables'][number]): HTMLElement | null => {
+    const parts: string[] = [];
+    const details: string[] = [];
+    if (table.estimatedRows !== null) {
+      parts.push(`~${table.estimatedRows.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 })}`);
+      details.push(`~${table.estimatedRows.toLocaleString('en-US')} rows`);
+    }
+    if (table.sizeBytes !== null) {
+      parts.push(formatBytes(table.sizeBytes));
+      details.push(`${formatBytes(table.sizeBytes)} (data + indexes)`);
+    }
+    return parts.length > 0 ? h('span', { class: 'schema-rows', title: `${details.join('\n')}\n\nEstimates from table statistics` }, parts.join(' · ')) : null;
+  };
+
   /** Nazwa tabeli z „tabela.kolumna”. */
   const tableOf = (qualified: string): string => qualified.slice(0, qualified.indexOf('.'));
 
@@ -270,7 +285,7 @@ export function createSchemaPanel(onOpenTable: (table: string) => void, onTableM
       },
         h('button', { class: 'schema-toggle', 'aria-label': isOpen ? `Collapse ${table.name}` : `Expand ${table.name}`, 'aria-expanded': isOpen ? 'true' : 'false', onclick: toggle }, isOpen ? '▾' : '▸'),
         h('span', { class: 'schema-table-name' }, table.name),
-        table.estimatedRows !== null ? h('span', { class: 'schema-rows', title: 'Estimated rows (table statistics)' }, `~${table.estimatedRows.toLocaleString('en-US')}`) : null));
+        tableStats(table)));
       if (isOpen) {
         list.append(renderDescription(table.name));
       }
