@@ -14,7 +14,16 @@
   --mono: "JetBrains Mono", Consolas, monospace;
 }
 
+:root { color-scheme: dark; }
 * { box-sizing: border-box; }
+/* Cienkie, ciemne paski przewijania (WebView2 = Chromium): przezroczysty tor, zaokrąglony kciuk, bez strzałek. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-track:vertical { border-left: 1px solid #34363a; }
+::-webkit-scrollbar-track:horizontal { border-top: 1px solid #34363a; }
+::-webkit-scrollbar-thumb { background: #4a4d52; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #6a6e75; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-button { display: none; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
 /* Interfejs nie daje się zaznaczać jak tekst; zaznaczać można tylko treść: SQL, dane, pola, podglądy i komunikaty błędów. */
