@@ -95,6 +95,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   i selectów) [styles.css:body]; w JSON-ie planu i treści błędu wyniku Ctrl+A zaznacza tylko ten blok
   [dom.ts:selectableBlock].
 - Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].
+- Tabela wyniku zachowuje przewinięcie (poziom i pion) przy ponownym renderze - zaznaczanie wierszy, maskowanie,
+  powrót do zakładki; nowa strona i sortowanie przewijają w pionie na górę [results.ts:scroll, render].
 - Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort]; znacznik
   w nagłówku - dwa trójkąty (przygaszone bez sortowania, jaśniejszy wskazuje kierunek) i numer kolejności przy kilku
   kolumnach [results.ts:sortIcon].

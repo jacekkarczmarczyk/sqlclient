@@ -36,6 +36,12 @@ export class ResultTab {
   planView: 'plan' | 'json' = 'plan';
   private parsed: { resultId: string; plan: Plan | null; json: string } | null = null;
   private lastClicked: number | null = null;
+  /**
+   * Przewinięcie tabeli - tabela jest tworzona od nowa przy każdym renderze (zaznaczenie wiersza, maskowanie), więc
+   * pozycja jest zapamiętywana i przywracana; nowa strona i sortowanie zerują tylko pion.
+   */
+  private scroll = { left: 0, top: 0 };
+  private gridWrap: HTMLElement | null = null;
   /** Kolumny poprzedniego wyniku pokazywanego (wyciszonego) w trakcie ponownego wykonania; `null` poza nim. */
   private stale: QueryOutcome | null = null;
   /** Pola czasu i liczby wierszy w linii statusu wykonywanego zapytania (z ostatniego renderu). */
@@ -246,6 +252,9 @@ export class ResultTab {
     if (this.page && outcome) {
       const table = [this.renderGrid(outcome), this.renderPager()];
       container.append(...(this.stale ? [h('div', { class: 'stale', title: 'Running the query again…' }, ...table)] : table));
+      // Po wstawieniu do dokumentu - dopiero wtedy przewinięcie działa.
+      const { left, top } = this.scroll;
+      this.gridWrap?.scrollTo(left, top);
     } else if ((this.state === 'error' || this.state === 'cancelled') && this.error) {
       container.append(selectableBlock(h('div', { class: 'result-error' }, this.error)));
     }
@@ -354,13 +363,19 @@ export class ResultTab {
       });
       body.append(tr);
     });
-    return h('div', { class: 'grid-wrap' }, h('table', { class: 'grid' }, h('thead', {}, header), body));
+    const wrap: HTMLElement = h('div', {
+      class: 'grid-wrap',
+      onscroll: () => { this.scroll = { left: wrap.scrollLeft, top: wrap.scrollTop }; },
+    }, h('table', { class: 'grid' }, h('thead', {}, header), body));
+    this.gridWrap = wrap;
+    return wrap;
   }
 
   private renderPager(): HTMLElement {
     const page = this.page!;
     const go = (index: number) => {
       this.pageIndex = Math.max(0, Math.min(index, page.pages - 1));
+      this.scroll.top = 0;
       void this.loadPage();
     };
     const input: HTMLInputElement = h('input', { type: 'number', value: page.page + 1, min: 1, max: page.pages, style: 'width:64px', onchange: (): void => go(Number(input.value) - 1) });
@@ -386,6 +401,7 @@ export class ResultTab {
       this.sort = next ? [next] : [];
     }
     this.pageIndex = 0;
+    this.scroll.top = 0;
     await this.loadPage();
   }
 
