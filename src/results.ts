@@ -21,6 +21,9 @@ export class ResultTab {
   selected = new Set<number>();
   columnStates: ColumnMaskState[] = [];
   private lastClicked: number | null = null;
+  /** Pola czasu i liczby wierszy w linii statusu wykonywanego zapytania (z ostatniego renderu). */
+  private runningElapsed: HTMLElement | null = null;
+  private runningRows: HTMLElement | null = null;
 
   /**
    * @param position Koniec zapytania w tekście edytora - tam trafia wynik skalarny; `null` - bez wyniku w edytorze.
@@ -62,7 +65,7 @@ export class ResultTab {
         if (this.status.state !== 'running') {
           break;
         }
-        this.host.changed(this);
+        this.updateRunningStatus();
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
       this.state = this.status.state;
@@ -77,6 +80,17 @@ export class ResultTab {
     }
     this.host.changed(this);
     return this.state === 'done';
+  }
+
+  /**
+   * W trakcie wykonywania aktualizuje tylko czas i liczbę wierszy w pokazanej linii statusu - bez przerysowania, więc
+   * animacja paska postępu nie startuje od nowa co odpytanie.
+   */
+  private updateRunningStatus(): void {
+    if (this.runningElapsed && this.runningRows) {
+      this.runningElapsed.textContent = formatDuration(this.status?.elapsedMs ?? 0);
+      this.runningRows.textContent = formatNumber(this.status?.rowsFetched ?? 0);
+    }
   }
 
   async cancel(): Promise<void> {
@@ -153,9 +167,11 @@ export class ResultTab {
     } else if (this.state === 'skipped') {
       line.append(h('span', {}, 'Skipped - a previous query failed.'));
     } else if (this.state === 'running') {
+      this.runningElapsed = h('b', {}, formatDuration(status?.elapsedMs ?? 0));
+      this.runningRows = h('b', {}, formatNumber(status?.rowsFetched ?? 0));
       line.append(
-        h('span', {}, 'Running: ', h('b', {}, formatDuration(status?.elapsedMs ?? 0))),
-        h('span', {}, 'rows fetched: ', h('b', {}, formatNumber(status?.rowsFetched ?? 0))),
+        h('span', {}, 'Running: ', this.runningElapsed),
+        h('span', {}, 'rows fetched: ', this.runningRows),
         h('span', { class: 'progress indeterminate' }, h('i')),
         h('button', { class: 'btn danger', onclick: () => void this.cancel() }, '■ Cancel (KILL QUERY)'),
       );
