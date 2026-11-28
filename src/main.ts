@@ -289,7 +289,7 @@ function renderToolbar(): void {
     h('span', { class: 'kbd' }, 'Ctrl+Enter · selection or the query at the cursor'),
     h('button', { class: 'btn', disabled: !tab?.running, onclick: () => void cancelRunning() }, '■ Cancel'),
     h('button', { class: 'btn', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(true) }, 'EXPLAIN'),
-    h('button', { class: 'btn', title: 'Ctrl+Alt+F · selection, or the whole tab when nothing is selected', onclick: () => formatCurrent() }, 'Format'),
+    h('button', { class: 'btn', title: 'Ctrl+Shift+F · selection, or the whole tab when nothing is selected', onclick: () => formatCurrent() }, 'Format'),
     h('span', { class: 'spacer' }),
     h('span', { class: 'kbd' }, 'Rows per page'),
     sizeSelect,
@@ -453,9 +453,8 @@ async function start(): Promise<void> {
       event.preventDefault();
       void copyResult('markdown', 'selected', true);
     }
-    // Ctrl+Alt+F po kodzie klawisza: na Windows Ctrl+Alt to AltGr, więc `key` bywa znakiem układu klawiatury i skrót
-    // edytora go nie rozpoznaje; działa też, gdy fokus jest poza edytorem. Obsłużony już przez edytor - pomijany.
-    if (event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey && event.code === 'KeyF' && !event.defaultPrevented && !document.querySelector('.overlay')) {
+    // Ctrl+Shift+F także przy fokusie poza edytorem; obsłużony już przez edytor - pomijany.
+    if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyF' && !event.defaultPrevented && !document.querySelector('.overlay')) {
       event.preventDefault();
       formatCurrent();
     }

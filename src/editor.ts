@@ -170,7 +170,7 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
         keymap.of([
           { key: 'Mod-Enter', run: () => { onRun(); return true; }, preventDefault: true },
           { key: 'Mod-Shift-e', run: () => { onExplain(); return true; }, preventDefault: true },
-          { key: 'Mod-Alt-f', run: () => { onFormat(); return true; }, preventDefault: true },
+          { key: 'Mod-Shift-f', run: () => { onFormat(); return true; }, preventDefault: true },
           ...closeBracketsKeymap,
           ...defaultKeymap,
           ...historyKeymap,
