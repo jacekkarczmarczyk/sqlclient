@@ -13,8 +13,11 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - `api` - opakowanie `invoke` na komendy backendu: `list_connections`, `save_connection`, `delete_connection`,
   `test_connection`, `import_option_file`, `start_query`, `query_status`, `cancel_query`, `get_page`,
   `open_table`, `count_table_rows`, `release_result`, `column_states`, `copy_text`, `get_settings`, `save_settings`, `history`, `clear_history`,
-  `schema_completion`, `describe_schema` (`schemaTables`, `describeTable`), `install_status`, `install_app`, `uninstall_app`, `mcp_info`; typy odpowiedzi
-  (`Connection`, `QueryStatus`, `Page`, `MaskRule`, `Settings`, `HistoryEntry`…) i `errorText` [api.ts].
+  `schema_completion`, `describe_schema` (`schemaTables` - z `estimatedRows` i `sizeBytes`, `describeTable` - klucze
+  obce i `referencedBy` z `onUpdate` / `onDelete`), `schema_columns` (`schemaColumns`), `show_create_table`,
+  `generation_expression`, `rule_mask_states` (`ruleMaskStates`), `install_status`, `install_app`, `uninstall_app`,
+  `mcp_info`; typy odpowiedzi (`Connection`, `QueryStatus`, `Page`, `MaskRule`, `Settings`, `HistoryEntry`,
+  `SchemaColumn`, `SchemaColumnMask`…) i `errorText` [api.ts].
 - `main.ts:start` - punkt wejścia: montuje UI w `#app`, odtwarza zakładki, nasłuchuje zdarzeń Tauri `put-in-editor`
   (`{sql, connectionId, title}`) i `history-changed` [main.ts:start].
 - Skróty: Ctrl+Enter - uruchom, Ctrl+Shift+Enter - uruchom z wynikami w nowych zakładkach, Ctrl+Shift+E -
@@ -27,34 +30,65 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   zmiana nazwy [main.ts:openTabMenu]; to samo menu i dwuklik mają zakładki wyników, z zamykaniem zablokowanym
   w trakcie wykonywania [main.ts:openTabsMenu, closeResultTabs, renameResultTab].
 - Okna: `openConnectionsDialog`, `openMaskedCopyDialog`, `openRulesDialog`, `openHistoryDialog`,
-  `openClearHistoryDialog`, `openColumnMaskingDialog`, `openDefaultRulesDialog`, `openMcpDialog`, `maybeAskInstall`
-  [dialogs.ts].
+  `openClearHistoryDialog`, `openColumnMaskingDialog`, `openDefaultRulesDialog`, `openMcpDialog`, `maybeAskInstall`,
+  `openCreateTableDialog`, `openGenerationExpressionDialog` (oba przez `openSqlTextDialog`: SQL tylko do odczytu
+  z kolorowaniem, Copy z ikonką po lewej, Close po prawej), `confirmTruncate` [dialogs.ts].
 - History w górnym pasku to split button: przycisk otwiera okno historii, strzałka - menu z przełącznikiem
   „Save my queries” (`Settings.saveUserHistory`, domyślnie wyłączony) i „Clear…” (okno z wyborem: moje zapytania,
   zapytania MCP) [main.ts:openHistoryMenu; dialogs.ts:openClearHistoryDialog].
 - `ResultTab` - jedno wykonane zapytanie: `run`, `cancel`, `loadPage`, `refreshColumnStates`, `release`,
   `rowsForCopy`, `scalar`, `render` [results.ts:ResultTab].
 - `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `replaceInlineResults`,
-  `showErrorMarks`, `showRunning`, `replaceStatementErrors`, `format` [editor.ts].
+  `showErrorMarks`, `showRunning`, `replaceStatementErrors`, `format`; `createSqlViewer` - podgląd SQL tylko do
+  odczytu z kolorowaniem (MySQL, oneDark), z zaznaczaniem i Ctrl+A [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts];
-  `parsePlan`, `Plan`, `PlanStep`, `Finding` [plan.ts]; `renderPlan` [planView.ts]; `createSchemaPanel`
-  (`show`, `refresh`, `reset`) [schemaPanel.ts].
+  `parsePlan`, `Plan`, `PlanStep`, `Finding` [plan.ts]; `renderPlan` [planView.ts]; `createSchemaPanel(onOpenTable,
+  onTableMenu, onColumnMenu)` (`show`, `refresh`, `reset`, `maskRulesChanged`) [schemaPanel.ts];
+  `parseSchemaFilter`, `isEmptyFilter`, `matchesTable`, `matchesColumn`, `matchRanges` [schemaFilter.ts].
 - Panel schematu po prawej (przycisk „Schema” w górnym pasku chowa i pokazuje, `localStorage`
-  `sql-client.schemaPanel`): tabele połączenia aktywnej zakładki z szacowaną liczbą wierszy; pole pod nagłówkiem
-  filtruje je po fragmencie nazwy (bez względu na wielkość liter, licznik „znalezione / wszystkie”, Escape czyści,
-  filtr zostaje przy odświeżaniu i zmianie połączenia); strzałka przy tabeli
+  `sql-client.schemaPanel`): tabele połączenia aktywnej zakładki; w wierszu tabeli skrótowo szacowana liczba wierszy
+  i rozmiar (dane + indeksy), np. `~12.3K · 5.3 MB`, pełne wartości w podpowiedzi [schemaPanel.ts:tableStats];
+  pole pod nagłówkiem filtruje (bez względu na wielkość liter, licznik „znalezione / wszystkie”, Escape czyści,
+  filtr zostaje przy odświeżaniu i zmianie połączenia) - składnia: `foo` - tabele z fragmentem w nazwie, `.foo` -
+  kolumny, `table.foo` - kolumny w pasujących tabelach, `table.` - wszystkie ich kolumny, `:typ` - typ kolumny
+  (fragment, można dokleić: `.id:int`); tokeny oddzielone spacją łączone AND. Z `.` albo `:` panel pokazuje pasujące
+  tabele rozwinięte do samych pasujących kolumn, z podświetlonym dopasowaniem, bez indeksów i kluczy (liczba kolumn
+  w podpowiedzi licznika); kolumny całej bazy z typami są pobierane jednym zapytaniem przy pierwszym takim
+  szukaniu, w pamięci per połączenie, odświeżane ⟳ [schemaFilter.ts; schemaPanel.ts:renderColumnMatches,
+  loadAllColumns]; strzałka przy tabeli
   (tylko ona, nie cały wiersz) rozwija, a dwuklik na wierszu tabeli otwiera nową zakładkę wyników z nazwą tabeli
   i ikonką tabeli, na połączeniu bieżącej zakładki, bez zmiany edytora - ze stronicowaniem i sortowaniem po stronie
   serwera; liczba wierszy szacowana („~N rows approx”), klik liczy dokładną z kręciołkiem
   [main.ts:runInNewResultTab; results.ts:openTable, countRows, rowsLabel]; rozwinięcie pokazuje kolumny
-  (nazwa, PK/UQ/IDX, typ, null; nazwy i typy monospace, nazwy kolumn i indeksów do zaznaczania), indeksy, klucze obce i „Referenced by” - każda sekcja z liczbą pozycji,
+  (nazwa, PK/UQ/IDX, GEN dla kolumn generowanych VIRTUAL/STORED/PERSISTENT z `EXTRA`, typ, null; nazwy i typy
+  monospace, nazwy kolumn i indeksów do zaznaczania; wiersz kolumny bez podpowiedzi), indeksy, klucze obce
+  i „Referenced by” - każda sekcja z liczbą pozycji,
   zwijana kliknięciem w nagłówek (stan per tabela, w pamięci; domyślnie rozwinięte tylko kolumny); opisy wczytywane przy pierwszym
   rozwinięciu i trzymane w pamięci per połączenie; szerokość panelu zmieniana myszką za lewą krawędź (200 px - 70%
   okna, zapamiętana); ⟳ wczytuje od nowa listę i rozwinięte tabele, pokazując stare dane do przyjścia
   nowych (bez zmiany przewinięcia); zmiana połączeń
   w oknie Connections czyści pamięć [schemaPanel.ts; main.ts:renderTopbar, reloadConnections].
-- Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
-  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `setDialogFocusTarget`, `selectableBlock`, `svgIcon`, `icons` [dom.ts].
+- Klucze obce w panelu: wiersz „Foreign keys” i „Referenced by” ma podpowiedź z nazwą ograniczenia, ON UPDATE i ON
+  DELETE, a klik przewija do powiązanej tabeli, rozwija ją i na chwilę podświetla (filtr, który ją ukrywa, jest
+  czyszczony) [schemaPanel.ts:reveal]; ON DELETE `CASCADE` (czerwonawa) i `SET NULL` (bursztynowa) jako odznaka za
+  `→ tabela.kolumna`, RESTRICT / NO ACTION bez odznaki [schemaPanel.ts:onDeleteBadge].
+- Maskowanie w panelu: kłódka w lewym marginesie wiersza kolumny - żółta, gdy kolumnę maskuje reguła bez warunku,
+  przygaszona przy regule warunkowej; stan z backendu (`rule_mask_states` - ta sama logika reguł co Copy masked
+  i MCP, bez wartości, więc bez wykrywania po wartościach), wspólny dla połączeń, liczony od nowa po każdej zmianie
+  reguł (`maskRulesChanged` z `refreshAllColumnStates`) [schemaPanel.ts:ensureMaskStates, maskMark].
+- Menu tabeli w panelu (prawy przycisk): „Show CREATE TABLE” (okno z kolorowaniem, dla widoku CREATE VIEW);
+  ANALYZE / CHECK / OPTIMIZE TABLE - od razu, wynik w nowej zakładce wyników, potem odświeżenie panelu;
+  „TRUNCATE TABLE…” - po oknie z nazwą i kolorem połączenia i `~N rows`, przycisk odblokowuje wpisanie nazwy tabeli;
+  na połączeniu read-only polecenia serwisowe wyszarzone z „read-only” (reguły read-only bez zmian)
+  [main.ts:openSchemaTableMenu; dialogs.ts:confirmTruncate].
+- Menu kolumny w panelu (prawy przycisk): na górze (nieaktywna) stan maskowania i wszystkie pasujące reguły
+  w kolejności sprawdzania; „Show generated expression” dla kolumn generowanych (`GENERATION_EXPRESSION` pobierane
+  po kliknięciu); Mask / Remove rule dla reguły bez warunku `tabela.kolumna` i `*.kolumna` (nazwa monospace; `*`
+  i pusta tabela to „dowolna tabela”; nowa reguła na początek listy, bo decyduje pierwsza pasująca)
+  [main.ts:openSchemaColumnMenu].
+- Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`, `formatBytes`,
+  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `setDialogFocusTarget`, `selectableBlock`,
+  `svgIcon`, `icons` (`copy`, `table`, `lock`, `unlock`, `close`, `refresh`, `checkbox`) [dom.ts].
 
 ## Invariants
 
@@ -119,6 +153,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   czcionką zapytanie w dwóch liniach (SELECT … / WHERE …) [main.ts:openCellMenu, sqlLiteral; dom.ts:ContextMenuItem.detail].
 - Zaznaczanie wierszy (klik, Ctrl, Shift) nie przerysowuje tabeli - zmienia klasy wierszy i linię statusu; Shift+klik
   nie zaznacza przy okazji tekstu; dwuklik w komórce zaznacza całą jej wartość [results.ts:select, selectCellText].
+  Każde wczytanie strony (zmiana strony, sortowania, rozmiaru strony, dokładne liczenie) czyści zaznaczenie, więc
+  kopiowanie nie bierze niewidocznych wierszy [results.ts:loadPage].
 - Tabela wyniku zachowuje przewinięcie (poziom i pion) przy ponownym renderze - zaznaczanie wierszy, maskowanie,
   powrót do zakładki; nowa strona i sortowanie przewijają w pionie na górę [results.ts:scroll, render].
 - Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort]; znacznik
@@ -127,7 +163,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Zamknięcie wszystkich zakładek zostawia nową pustą zakładkę - program działa dalej [main.ts:closeEditorTabs].
 - Nazwy zakładek (także z `put-in-editor`) skracane do 60 znaków [main.ts:renameEditorTab].
 - Kliknięcie znacznika maskowania w nagłówku zastępuje bezwarunkową regułę tej tabeli i kolumny: `mask` dla kolumny
-  jawnej, `show` dla maskowanej [main.ts:toggleColumnRule].
+  jawnej, `show` dla maskowanej; nowa reguła trafia na koniec listy, więc wcześniejszy pasujący wzorzec (np.
+  `*.*mail*`) nadal wygrywa i `show` wtedy nie działa - znany błąd (SQL-48, z kodu) [main.ts:toggleColumnRule].
 - Zakończony wynik (także z błędem albo anulowany) ma na końcu linii statusu „Run again”: to samo zapytanie na tym
   samym połączeniu, nowy wynik w tej samej zakładce; w trakcie poprzednia tabela jest widoczna, wyciszona
   i zablokowana, a jej wynik zwalniany dopiero po końcu wykonania (przy błędzie albo anulowaniu tabela znika);
@@ -144,13 +181,18 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Okno Masking rules: „Add default rules…” pokazuje reguły domyślne, których jeszcze nie ma, z checkboxami (domyślnie
   wszystkie) i dopisuje zaznaczone do listy (zapis przyciskiem Save); w tym oknie reguł się nie edytuje
   [dialogs.ts:openDefaultRulesDialog].
-- Menu „Copy” jest w linii statusu wyniku z wierszami (nie w pasku z Run) i kopiuje właśnie ten, pokazany wynik
-  [results.ts:renderStatus; main.ts:host.resultActions, openCopyMenu]; przy wyniku EXPLAIN/ANALYZE menu ma na górze
+- Copy jest w linii statusu wyniku z wierszami (nie w pasku z Run) i kopiuje właśnie ten, pokazany wynik; to split
+  button: `🔒 Copy` od razu kopiuje Markdown z maskowaniem (jak Ctrl+Shift+C), ▾ otwiera menu; na przycisku szary
+  dopisek zakresu - `(N rows)` przy zaznaczeniu, inaczej `(page N)` [results.ts:renderStatus, rowsForCopy;
+  main.ts:host.resultActions, copyButton, updateCopyScope, openCopyMenu]; przy wyniku EXPLAIN/ANALYZE menu ma na górze
   „Copy plan (JSON)” - sformatowany JSON planu [results.ts:planJson].
-- Wszystkie menu (zakładek, History, Copy) to jedna funkcja: w miejscu kliknięcia albo pod przyciskiem; pozycja ma
-  kolumny ikonka (stała szerokość), treść i skrót klawiszowy (mono, po prawej); `null` - separator
-  [dom.ts:openContextMenu, openMenuBelow, ContextMenuItem].
-- Okno „Copy masked” zawsze kopiuje zamaskowane; podgląd do 8 wierszy [dialogs.ts:openMaskedCopyDialog].
+- Wszystkie menu (zakładek, History, Copy, komórki, panelu schematu) to jedna funkcja: w miejscu kliknięcia albo pod
+  przyciskiem; pozycja ma kolumny ikonka (stała szerokość), treść (tekst albo element, np. z fragmentem `.mono`)
+  i skrót klawiszowy (mono, po prawej); `null` - separator [dom.ts:openContextMenu, openMenuBelow, ContextMenuItem].
+- Okno „Copy masked” zawsze kopiuje zamaskowane; podgląd do 8 wierszy; przy tabeli otwartej z panelu (stronicowanie
+  po stronie serwera) nie ma zakresu „whole result”, bo w pamięci jest tylko bieżąca strona
+  [dialogs.ts:openMaskedCopyDialog].
+- Przyciski Close i Cancel okien dialogowych mają ikonkę X [dom.ts:askConfirm, askText; dialogs.ts].
 - Formatowanie: dialekt MariaDB, słowa kluczowe, funkcje i typy wielkimi literami, wcięcie 2 spacje; bez
   zaznaczenia cała zakładka; tylko skrótem Ctrl+Shift+F - bez przycisku [format.ts:formatSql;
   editor.ts:SqlEditor.format; main.ts:renderToolbar].
@@ -170,9 +212,12 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Schowek: kopiowanie wyników, wartości skalarnych i komendy MCP [dom.ts:writeClipboard].
 - Trwałe zmiany przez backend: `save_settings` (reguły i tryb maskowania, pytanie o instalację, zapisywanie
   historii), `clear_history`, `save_connection`, `delete_connection`, `import_option_file`, `install_app`,
-  `uninstall_app` [dialogs.ts; main.ts:toggleColumnRule, openHistoryMenu].
+  `uninstall_app` [dialogs.ts; main.ts:toggleColumnRule, openHistoryMenu, openSchemaColumnMenu].
+- Zmiany w bazie z menu tabeli panelu schematu: ANALYZE, OPTIMIZE i TRUNCATE TABLE (CHECK tylko sprawdza)
+  [main.ts:openSchemaTableMenu].
 - Listenery na `document`: skróty klawiszowe, zamykanie menu, okien i menu kontekstowego [main.ts; dom.ts].
 
 ## Verification
 
-- Run: `pnpm test` (vitest: `splitter`, `format`, `sqlError`, `editor`, `plan`) i `pnpm build` (type-check i build).
+- Run: `pnpm test` (vitest: `splitter`, `format`, `sqlError`, `editor`, `plan`, `schemaFilter`) i `pnpm build`
+  (type-check i build).
