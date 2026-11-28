@@ -50,7 +50,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   jawnej, `show` dla maskowanej [main.ts:toggleColumnRule].
 - Okno „Copy masked” zawsze kopiuje zamaskowane; podgląd do 8 wierszy [dialogs.ts:openMaskedCopyDialog].
 - Formatowanie: dialekt MariaDB, słowa kluczowe, funkcje i typy wielkimi literami, wcięcie 2 spacje; bez
-  zaznaczenia cała zakładka [format.ts:formatSql; editor.ts:SqlEditor.format].
+  zaznaczenia cała zakładka; tylko skrótem Ctrl+Shift+F - bez przycisku [format.ts:formatSql;
+  editor.ts:SqlEditor.format; main.ts:renderToolbar].
 - Błąd składni: z komunikatu „near '…' at line N” podkreślany jest pierwszy token fragmentu w linii N zapytania,
   pusty fragment - koniec zapytania, nieznaleziony - cała linia [sqlError.ts:locateSyntaxError].
 - Pytanie o instalację tylko w buildzie produkcyjnym, raz na uruchomienie, gdy nie działa zainstalowana kopia
