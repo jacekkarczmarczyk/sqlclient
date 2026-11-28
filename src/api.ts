@@ -170,6 +170,7 @@ export const api = {
   schemaTables: (connectionId: string) => invoke<SchemaTables>('describe_schema', { connectionId, table: null }),
   describeTable: (connectionId: string, table: string) => invoke<TableDescription>('describe_schema', { connectionId, table }),
   schemaColumns: (connectionId: string) => invoke<SchemaColumn[]>('schema_columns', { connectionId }),
+  showCreateTable: (connectionId: string, table: string) => invoke<string>('show_create_table', { connectionId, table }),
   installStatus: () => invoke<InstallStatus>('install_status'),
   installApp: () => invoke<void>('install_app'),
   uninstallApp: () => invoke<void>('uninstall_app'),

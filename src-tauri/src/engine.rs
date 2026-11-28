@@ -824,6 +824,14 @@ impl Engine {
         Ok(schema)
     }
 
+    /// Treść SHOW CREATE TABLE (dla widoku - CREATE VIEW): druga kolumna wyniku.
+    pub async fn show_create_table(&self, connection_id: &str, table: &str) -> Result<String, String> {
+        let connection = self.connection(connection_id)?;
+        let mut conn = self.prepared_connection(&connection).await?;
+        let row: Option<Row> = conn.query_first(format!("SHOW CREATE TABLE {}", quote_identifier(table))).await.map_err(|error| error.to_string())?;
+        row.and_then(|row| row.get::<String, _>(1)).ok_or_else(|| format!("No table {table}."))
+    }
+
     /// Kolumny wszystkich tabel bieżącej bazy z typem, NULL i kluczem - do szukania kolumn w panelu schematu.
     pub async fn schema_columns(&self, connection_id: &str) -> Result<serde_json::Value, String> {
         let connection = self.connection(connection_id)?;

@@ -1,5 +1,5 @@
 import { api, Connection, ConnectionView, CopyFormat, errorText, HistoryEntry, MaskMode, MaskRule, Settings } from './api';
-import { askConfirm, askText, clear, formatDuration, h, openDialog, toast, writeClipboard } from './dom';
+import { askConfirm, askText, clear, formatDuration, h, openDialog, selectableBlock, toast, writeClipboard } from './dom';
 import { ResultTab } from './results';
 
 const COLORS = ['#1f4d2b', '#6b1f1f', '#7a4a10', '#2e436e', '#4b2f6b'];
@@ -254,6 +254,51 @@ export async function openDefaultRulesDialog(existing: MaskRule[], onAdd: (rules
     h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
     h('button', { class: 'btn primary', disabled: defaults.length === 0, onclick: () => { onAdd(defaults.filter((_, index) => picked.has(index))); close(); } }, 'Add'));
   close = openDialog('Add default rules', body, footer);
+}
+
+/** SHOW CREATE TABLE tabeli w okienku z przyciskiem kopiowania. */
+export async function openCreateTableDialog(connectionId: string, table: string): Promise<void> {
+  let text: string;
+  try {
+    text = await api.showCreateTable(connectionId, table);
+  } catch (error) {
+    toast(errorText(error));
+    return;
+  }
+  let close = (): void => {};
+  const footer = h('div', { class: 'foot' },
+    h('button', { class: 'btn', onclick: () => close() }, 'Close'),
+    h('button', { class: 'btn primary', onclick: () => void writeClipboard(text).then(() => toast('Copied')) }, 'Copy'));
+  close = openDialog(`CREATE TABLE ${table}`, h('div', { class: 'body' }, selectableBlock(h('pre', { class: 'preview create-table' }, text))), footer, { wide: true });
+}
+
+/**
+ * Potwierdzenie TRUNCATE: połączenie (nazwa i kolor), szacowana liczba wierszy; przycisk odblokowuje dopiero wpisanie
+ * nazwy tabeli - jedno przypadkowe kliknięcie nie wystarczy.
+ */
+export function confirmTruncate(connection: ConnectionView, table: string, estimatedRows: number | null): Promise<boolean> {
+  return new Promise((resolve) => {
+    let confirmed = false;
+    let close = (): void => {};
+    const button: HTMLButtonElement = h('button', { class: 'btn danger', disabled: true, onclick: () => { confirmed = true; close(); } }, 'Truncate');
+    const input: HTMLInputElement = h('input', {
+      type: 'text',
+      spellcheck: 'false',
+      placeholder: table,
+      style: 'width:100%',
+      oninput: () => { button.disabled = input.value !== table; },
+      onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' && !button.disabled) button.click(); },
+    });
+    const body = h('div', { class: 'body' },
+      h('div', {}, 'Deletes ', h('b', {}, 'all rows'), ' of ', h('b', {}, table),
+        estimatedRows !== null ? ` (~${estimatedRows.toLocaleString('en-US')} rows)` : '',
+        ' on ', h('span', { class: 'chip', style: `background:${connection.color}` }, connection.name), '. This cannot be undone.'),
+      h('div', { class: 'kbd' }, 'Type the table name to confirm:'),
+      input);
+    const footer = h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), button);
+    close = openDialog('Truncate table', body, footer, { onClose: () => resolve(confirmed) });
+    input.focus();
+  });
 }
 
 /** Podgląd i kopiowanie wyniku zamaskowanego; zmiany kolumn zapisują reguły maskowania. */

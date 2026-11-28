@@ -193,6 +193,11 @@ pub async fn describe_schema(engine: EngineState<'_>, connection_id: String, tab
 }
 
 #[tauri::command]
+pub async fn show_create_table(engine: EngineState<'_>, connection_id: String, table: String) -> Result<String, String> {
+    engine.show_create_table(&connection_id, &table).await
+}
+
+#[tauri::command]
 pub async fn schema_columns(engine: EngineState<'_>, connection_id: String) -> Result<serde_json::Value, String> {
     engine.schema_columns(&connection_id).await
 }

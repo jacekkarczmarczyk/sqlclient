@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event';
 import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings, TableDescription } from './api';
-import { maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
+import { confirmTruncate, maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
 import { append, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
@@ -367,7 +367,45 @@ async function openHistoryMenu(anchor: HTMLElement): Promise<void> {
   ]);
 }
 
-const schemaPanel = createSchemaPanel((table) => void runInNewResultTab(`SELECT * FROM \`${table.replace(/`/g, '``')}\``, table, table));
+const schemaPanel = createSchemaPanel((table) => void runInNewResultTab(`SELECT * FROM \`${table.replace(/`/g, '``')}\``, table, table), openSchemaTableMenu);
+
+/**
+ * Menu tabeli w panelu schematu: CREATE TABLE w okienku i polecenia serwisowe (wynik w nowej zakładce wyników, potem
+ * odświeżenie panelu). Na połączeniu read-only polecenia serwisowe są wyszarzone; TRUNCATE - po potwierdzeniu nazwą.
+ */
+function openSchemaTableMenu(event: MouseEvent, table: { name: string; estimatedRows: number | null }): void {
+  const tab = currentTab();
+  const connection = connectionById(tab?.connectionId ?? '');
+  if (!tab || !connection) {
+    event.preventDefault();
+    return;
+  }
+  const name = quoteIdentifier(table.name);
+  const unavailable = connection.readOnly || tab.running;
+  const run = (sql: string, label: string): Promise<void> => runInNewResultTab(sql, label).then(() => schemaPanel.refresh());
+  const maintenance = (command: string): ContextMenuItem => ({
+    label: `${command} TABLE`,
+    detail: `${command} TABLE ${name}`,
+    shortcut: connection.readOnly ? 'read-only' : undefined,
+    disabled: unavailable,
+    action: () => void run(`${command} TABLE ${name}`, `${command} ${table.name}`),
+  });
+  openContextMenu(event, [
+    { label: 'Show CREATE TABLE', action: () => void openCreateTableDialog(connection.id, table.name) },
+    null,
+    maintenance('ANALYZE'),
+    maintenance('CHECK'),
+    maintenance('OPTIMIZE'),
+    null,
+    {
+      label: 'TRUNCATE TABLE…',
+      detail: 'Deletes all rows - cannot be undone',
+      shortcut: connection.readOnly ? 'read-only' : undefined,
+      disabled: unavailable,
+      action: () => void confirmTruncate(connection, table.name, table.estimatedRows).then((confirmed) => confirmed ? run(`TRUNCATE TABLE ${name}`, `TRUNCATE ${table.name}`) : undefined),
+    },
+  ]);
+}
 let schemaVisible = readStorage(SCHEMA_PANEL_KEY) !== '0';
 
 function toggleSchemaPanel(): void {

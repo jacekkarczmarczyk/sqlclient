@@ -33,8 +33,11 @@ function readWidth(): number {
 
 type Loaded<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; value: T };
 
-/** @param onOpenTable Dwuklik na tabeli - pokazanie jej wierszy (np. SELECT * w nowej zakładce wyników). */
-export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaPanel {
+/**
+ * @param onOpenTable Dwuklik na tabeli - pokazanie jej wierszy (np. SELECT * w nowej zakładce wyników).
+ * @param onTableMenu Prawy przycisk na tabeli - menu tabeli.
+ */
+export function createSchemaPanel(onOpenTable: (table: string) => void, onTableMenu: (event: MouseEvent, table: SchemaTables['tables'][number]) => void): SchemaPanel {
   let connectionId = '';
   const tables = new Map<string, Loaded<SchemaTables>>();
   const descriptions = new Map<string, Loaded<TableDescription>>();
@@ -257,7 +260,8 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
       list.append(h('div', {
         class: isOpen ? 'schema-table open' : 'schema-table',
         'data-table': table.name,
-        title: `${table.name}\n\nDouble-click to show its rows (SELECT *)`,
+        title: `${table.name}\n\nDouble-click to show its rows (SELECT *) · right-click for more`,
+        oncontextmenu: (event: MouseEvent) => onTableMenu(event, table),
         ondblclick: (event: MouseEvent) => {
           if (!(event.target as HTMLElement).closest('.schema-toggle')) {
             onOpenTable(table.name);
@@ -301,8 +305,9 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
       list.append(
         h('div', {
           class: 'schema-table open',
-          title: `${table.name}\n\nDouble-click to show its rows (SELECT *)`,
+          title: `${table.name}\n\nDouble-click to show its rows (SELECT *) · right-click for more`,
           ondblclick: () => onOpenTable(table.name),
+          oncontextmenu: (event: MouseEvent) => onTableMenu(event, table),
         },
           h('span', { class: 'schema-toggle', 'aria-hidden': 'true' }),
           h('span', { class: 'schema-table-name' }, ...highlighted(table.name, filter.tables)),
