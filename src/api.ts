@@ -20,6 +20,8 @@ export interface ConnectionView extends Connection {
 export interface ColumnInfo {
   name: string;
   table: string;
+  /** Oryginalna nazwa kolumny w tabeli (alias w wyniku może być inny); pusta dla wyrażeń. */
+  originalName: string;
   typeName: string;
   numeric: boolean;
 }

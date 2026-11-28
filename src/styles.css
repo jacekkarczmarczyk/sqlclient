@@ -242,6 +242,9 @@ table.simple input, table.simple select { width: 100%; }
 .context-menu .item { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; column-gap: 8px; padding: 5px 14px 5px 10px; cursor: pointer; white-space: nowrap; }
 .context-menu .item:hover { background: rgba(255,255,255,.07); }
 .context-menu .item .icon { display: inline-flex; justify-content: center; }
+.context-menu .item .label { min-width: 0; }
+/* Druga linia pozycji: \n daje nową linię, a za długa linia zawija się w dowolnym miejscu. */
+.context-menu .item .detail { display: block; max-width: 560px; margin-top: 1px; font: 11px var(--mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .context-menu .item .shortcut { margin-left: 24px; font: 11px var(--mono); color: var(--muted); }
 .svg-icon { display: inline-flex; }
 .context-menu .item.disabled { color: var(--muted); cursor: default; }

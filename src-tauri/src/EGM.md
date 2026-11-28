@@ -24,7 +24,8 @@ mostem TCP.
 - `Engine` - `start_query`, `status`, `cancel`, `page`, `rows_for`, `release`, `masked_rows_for_mcp`,
   `column_states`, `schema_completion`, `describe_schema`, `test_connection`, `reset_pool`, `history`,
   `clear_history`, `query_owner`;
-  typy `QueryOutcome`, `QueryStatus`, `Page`, `SortKey`, `ColumnInfo`, `HistoryEntry`, `Source` [engine.rs].
+  typy `QueryOutcome`, `QueryStatus`, `Page`, `SortKey`, `ColumnInfo` (nazwa w wyniku, oryginalna tabela
+  i kolumna, typ), `HistoryEntry`, `Source` [engine.rs].
 - `format_rows` - tekst do schowka w formacie Markdown, CSV albo TSV, z regułami maskowania albo jawnie
   [engine.rs:format_rows].
 - `Cell` - wartość komórki (`Null`, `Int`, `UInt`, `Float`, `Decimal`, `Text`, `Date`, `Bytes`) z `as_text`,

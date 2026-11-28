@@ -32,6 +32,8 @@ pub struct ColumnInfo {
     pub name: String,
     /// Oryginalna nazwa tabeli kolumny; pusta dla wyrażeń.
     pub table: String,
+    /// Oryginalna nazwa kolumny w tabeli (alias w wyniku może być inny); pusta dla wyrażeń.
+    pub original_name: String,
     pub type_name: String,
     pub numeric: bool,
 }
@@ -251,6 +253,7 @@ fn column_info(column: &Column) -> ColumnInfo {
     ColumnInfo {
         name: column.name_str().to_string(),
         table: column.org_table_str().to_string(),
+        original_name: column.org_name_str().to_string(),
         type_name: type_name(column.column_type()).to_string(),
         numeric: matches!(
             column.column_type(),
@@ -931,7 +934,7 @@ mod tests {
     fn columns() -> Vec<ColumnInfo> {
         ["uuid", "email", "amount"]
             .iter()
-            .map(|name| ColumnInfo { name: name.to_string(), table: "users".into(), type_name: "varchar".into(), numeric: false })
+            .map(|name| ColumnInfo { name: name.to_string(), table: "users".into(), original_name: name.to_string(), type_name: "varchar".into(), numeric: false })
             .collect()
     }
 

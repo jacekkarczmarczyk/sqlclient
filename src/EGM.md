@@ -111,6 +111,12 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   i selectów) [styles.css:body]; w JSON-ie planu i treści błędu wyniku Ctrl+A zaznacza tylko ten blok
   [dom.ts:selectableBlock].
 - Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].
+- Menu komórki wyniku (prawy klik): „Copy value” (jawnie) i - gdy kolumna należy do klucza obcego swojej oryginalnej
+  tabeli (`ColumnInfo.table` + `originalName`, więc działa przy aliasach; klucze z `describe_schema`, w pamięci per
+  połączenie) - „Find referenced row”: ``SELECT * FROM `tabela` WHERE `kolumna` = wartość`` w nowej zakładce wyników;
+  klucz złożony - warunki dla wszystkich jego kolumn z wiersza (brak którejś w wyniku - pozycji nie ma); NULL -
+  pozycja nieaktywna; tekst w apostrofach z escapowaniem; etykieta z kolumnami pokazywanego wyniku, pod nią szarą
+  czcionką zapytanie w dwóch liniach (SELECT … / WHERE …) [main.ts:openCellMenu, sqlLiteral; dom.ts:ContextMenuItem.detail].
 - Zaznaczanie wierszy (klik, Ctrl, Shift) nie przerysowuje tabeli - zmienia klasy wierszy i linię statusu; Shift+klik
   nie zaznacza przy okazji tekstu; dwuklik w komórce zaznacza całą jej wartość [results.ts:select, selectCellText].
 - Tabela wyniku zachowuje przewinięcie (poziom i pion) przy ponownym renderze - zaznaczanie wierszy, maskowanie,

@@ -105,6 +105,8 @@ export interface ContextMenuItem {
   disabled?: boolean;
   icon?: Node | string;
   shortcut?: string;
+  /** Druga linia pod treścią, szarą czcionką monospace (np. zapytanie, które pozycja uruchomi). */
+  detail?: string;
 }
 
 /** Ikonka z kodu SVG (stały tekst w kodzie, nie dane z zewnątrz), w kolorze tekstu. */
@@ -168,7 +170,9 @@ function openMenuAt(x: number, y: number, items: (ContextMenuItem | null)[]): vo
           item.action();
         }
       },
-    }, h('span', { class: 'icon' }, item.icon ?? null), h('span', { class: 'label' }, item.label), h('span', { class: 'shortcut' }, item.shortcut ?? null)));
+    }, h('span', { class: 'icon' }, item.icon ?? null),
+      h('span', { class: 'label' }, item.label, item.detail ? h('span', { class: 'detail', title: item.detail }, item.detail) : null),
+      h('span', { class: 'shortcut' }, item.shortcut ?? null)));
   }
   document.body.append(menu);
   const rect = menu.getBoundingClientRect();

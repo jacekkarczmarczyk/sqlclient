@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
-import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings } from './api';
+import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings, TableDescription } from './api';
 import { maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
 import { append, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
@@ -71,7 +71,86 @@ const host: ResultHost = {
     ...(result.resultId ? [copyButton] : []),
   ],
   configureMasking: (result) => void openColumnMaskingDialog(result, refreshAllColumnStates),
+  cellMenu: (result, event, position, column) => void openCellMenu(result, event, position, column),
 };
+
+/** Opisy tabel (klucze obce) per połączenie - do menu komórki; nieudane wczytanie nie zostaje w pamięci. */
+const tableDescriptions = new Map<string, Promise<TableDescription>>();
+
+function describeTableCached(connectionId: string, table: string): Promise<TableDescription> {
+  const key = `${connectionId}\n${table.toLowerCase()}`;
+  let description = tableDescriptions.get(key);
+  if (!description) {
+    description = api.describeTable(connectionId, table);
+    description.catch(() => tableDescriptions.delete(key));
+    tableDescriptions.set(key, description);
+  }
+  return description;
+}
+
+/** Wartość jako literał SQL: liczba bez zmian, tekst w apostrofach (apostrof i backslash escapowane). */
+function sqlLiteral(value: string | number): string {
+  return typeof value === 'number' ? String(value) : `'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
+}
+
+function quoteIdentifier(name: string): string {
+  return `\`${name.replace(/`/g, '``')}\``;
+}
+
+/**
+ * Menu komórki wyniku: „Copy value” (jawnie, jak „copy” przy wyniku skalarnym) i - gdy kolumna należy do klucza
+ * obcego jej oryginalnej tabeli - „Find referenced row”: SELECT * z tabeli wskazanej kluczem, w nowej zakładce
+ * wyników. Klucz złożony - warunki dla wszystkich jego kolumn z tego wiersza (gdy któraś jest poza wynikiem, pomijany).
+ */
+async function openCellMenu(result: ResultTab, event: MouseEvent, position: number, columnIndex: number): Promise<void> {
+  event.preventDefault();
+  const outcome = result.status?.outcome;
+  const row = result.page?.rows[position];
+  if (!outcome || !row) {
+    return;
+  }
+  const value = row[columnIndex];
+  const column = outcome.columns[columnIndex];
+  const items: (ContextMenuItem | null)[] = [
+    { icon: icons.copy(), label: 'Copy value', action: () => void writeClipboard(value === null ? 'NULL' : String(value)).then(() => toast('Copied')) },
+  ];
+  if (column.table && column.originalName) {
+    let description: TableDescription | null = null;
+    try {
+      description = await describeTableCached(result.connectionId, column.table);
+    } catch {
+      // Bez opisu tabeli (np. brak uprawnień do information_schema) menu ma tylko kopiowanie.
+    }
+    const sameName = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+    const constraints = [...new Set((description?.foreignKeys ?? []).filter((key) => sameName(key.column, column.originalName)).map((key) => key.name))];
+    for (const constraint of constraints) {
+      const parts = (description?.foreignKeys ?? []).filter((key) => key.name === constraint).map((key) => {
+        const [referencedTable, referencedColumn] = key.references.split('.');
+        const index = outcome.columns.findIndex((other) => sameName(other.table, column.table) && sameName(other.originalName, key.column));
+        return { referencedTable, referencedColumn, localColumn: index >= 0 ? outcome.columns[index].name : key.column, value: index >= 0 ? row[index] : undefined };
+      });
+      if (parts.length === 0 || parts.some((part) => part.value === undefined)) {
+        continue;
+      }
+      const referencedTable = parts[0].referencedTable;
+      const isNull = parts.some((part) => part.value === null);
+      const condition = parts.map((part) => `${quoteIdentifier(part.referencedColumn)} = ${part.value === null ? 'NULL' : sqlLiteral(part.value!)}`).join(' AND ');
+      const display = (value: string | number | null | undefined): string => value === null ? 'NULL' : String(value);
+      // Etykieta - kolumny pokazywanego wyniku; zakładka nowego wyniku - kolumny tabeli docelowej.
+      const local = parts.map((part) => `${part.localColumn} = ${display(part.value)}`).join(', ');
+      const shown = parts.map((part) => `${part.referencedColumn} = ${display(part.value)}`).join(', ');
+      const sql = `SELECT * FROM ${quoteIdentifier(referencedTable)} WHERE ${condition}`;
+      items.push(null, {
+        icon: icons.table(),
+        label: `Find referenced row (${local})`,
+        detail: `SELECT * FROM ${quoteIdentifier(referencedTable)}\nWHERE ${condition}`,
+        disabled: isNull,
+        action: () => void runInNewResultTab(sql, `${referencedTable} (${shown})`),
+      });
+    }
+  }
+  openContextMenu(event, items);
+}
 
 /** Przełącza regułę kolumny wyniku o danym indeksie (okna maskowania i kopiowania zamaskowanego). */
 function toggleResultColumnRule(result: ResultTab, index: number): Promise<void> {
@@ -657,6 +736,7 @@ async function refreshAllColumnStates(): Promise<void> {
 async function reloadConnections(): Promise<void> {
   connections = await api.listConnections();
   schemaCache.clear();
+  tableDescriptions.clear();
   schemaPanel.reset();
   for (const tab of tabs) {
     if (!connectionById(tab.connectionId)) {

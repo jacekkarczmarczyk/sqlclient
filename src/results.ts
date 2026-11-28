@@ -14,6 +14,8 @@ export interface ResultHost {
   resultActions(tab: ResultTab): HTMLElement[];
   /** Okno maskowania kolumn wyniku (Configure przy pasku o możliwych danych wrażliwych). */
   configureMasking(tab: ResultTab): void;
+  /** Menu komórki (prawy klik): kopiowanie wartości, przejście do wiersza wskazanego kluczem obcym. */
+  cellMenu(tab: ResultTab, event: MouseEvent, position: number, column: number): void;
 }
 
 /** Znacznik sortowania kolumny: dwa trójkąty jeden nad drugim, jaśniejszy wskazuje kierunek; bez sortowania oba przygaszone. */
@@ -477,11 +479,12 @@ export class ResultTab {
       }, h('td', { class: 'rn' }, String(page.page * this.host.pageSize() + position + 1)));
       row.forEach((value, column) => {
         const numeric = outcome.columns[column]?.numeric;
+        const onContextMenu = (event: MouseEvent): void => this.host.cellMenu(this, event, position, column);
         if (value === null) {
-          tr.append(h('td', { class: 'null' }, 'NULL'));
+          tr.append(h('td', { class: 'null', oncontextmenu: onContextMenu }, 'NULL'));
         } else {
           const text = typeof value === 'number' ? (numeric ? formatNumber(value) : String(value)) : value;
-          tr.append(h('td', { class: numeric ? 'n' : '', title: String(value).length > 60 ? String(value).slice(0, 2000) : null }, text));
+          tr.append(h('td', { class: numeric ? 'n' : '', title: String(value).length > 60 ? String(value).slice(0, 2000) : null, oncontextmenu: onContextMenu }, text));
         }
       });
       body.append(tr);
