@@ -25,7 +25,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   `maybeAskInstall` [dialogs.ts].
 - `ResultTab` - jedno wykonane zapytanie: `run`, `cancel`, `loadPage`, `refreshColumnStates`, `release`,
   `rowsForCopy`, `scalar`, `render` [results.ts:ResultTab].
-- `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `showInlineResults`,
+- `createEditor` / `SqlEditor` - `selection`, `text`, `cursor`, `setText`, `setSchema`, `replaceInlineResults`,
   `showErrorMarks`, `format` [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
@@ -42,6 +42,9 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Wynik skalarny pod zapytaniem tylko dla jednej kolumny i jednego wiersza; NULL jako szare `NULL` kursywą (inaczej
   niż tekst „NULL”); wartość dłuższa niż 120 znaków albo wielowierszowa - zwinięta z „show all”; przycisk „copy”
   kopiuje wartość bez maskowania [results.ts:ResultTab.scalar; editor.ts:InlineResultWidget].
+- Uruchomienie usuwa tylko wyniki skalarne uruchamianych zapytań; wyniki pod pozostałymi zostają, przesuwają się
+  przy edycji i znikają razem z usuniętym zapytaniem; EXPLAIN ich nie zmienia [main.ts:runStatements;
+  editor.ts:inlineResultsField].
 - Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].
 - Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort].
 - Zamknięcie wszystkich zakładek zostawia nową pustą zakładkę - program działa dalej [main.ts:closeEditorTabs].
@@ -71,4 +74,4 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 
 ## Verification
 
-- Run: `pnpm test` (vitest: `splitter`, `format`, `sqlError`) i `pnpm build` (type-check i build).
+- Run: `pnpm test` (vitest: `splitter`, `format`, `sqlError`, `editor`) i `pnpm build` (type-check i build).

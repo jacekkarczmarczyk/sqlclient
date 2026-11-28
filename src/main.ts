@@ -363,7 +363,9 @@ async function runStatements(explain: boolean): Promise<void> {
     : new ResultTab(statementLabel(statement, index), statement.sql, tab.connectionId, statement.to, host));
   tab.activeResult = 0;
   tab.running = true;
-  tab.editor.showInlineResults([]);
+  if (!explain) {
+    tab.editor.replaceInlineResults(statements, []);
+  }
   tab.editor.showErrorMarks([]);
   renderAll();
   for (const [index, result] of tab.results.entries()) {
@@ -375,10 +377,10 @@ async function runStatements(explain: boolean): Promise<void> {
     if (errorRange) {
       tab.editor.showErrorMarks([{ ...errorRange, message: result.error ?? '' }]);
     }
-    tab.editor.showInlineResults(tab.results.flatMap((done) => {
-      const scalar = done.scalar();
-      return scalar !== null && done.position !== null ? [{ position: done.position, ...scalar }] : [];
-    }));
+    const scalar = result.scalar();
+    if (scalar !== null && result.position !== null) {
+      tab.editor.replaceInlineResults([], [{ from: statement.from, to: statement.to, ...scalar }]);
+    }
     if (!ok) {
       tab.results.slice(index + 1).forEach((skipped) => { skipped.state = 'skipped'; });
       break;

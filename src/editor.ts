@@ -8,11 +8,18 @@ import { Decoration, DecorationSet, drawSelection, EditorView, highlightActiveLi
 import { writeClipboard } from './dom';
 import { formatSql } from './format';
 
-/** Wynik skalarny pokazywany pod zapytaniem; `position` - koniec zapytania w tekście edytora, `value` null dla NULL. */
+/** Wynik skalarny pokazywany pod zapytaniem; `from`-`to` - zapytanie w tekście edytora, `value` null dla NULL. */
 export interface InlineResult {
-  position: number;
+  from: number;
+  to: number;
   label: string;
   value: string | null;
+}
+
+/** Fragment tekstu edytora (np. zapytanie). */
+export interface TextRange {
+  from: number;
+  to: number;
 }
 
 export interface SqlEditor {
@@ -23,8 +30,8 @@ export interface SqlEditor {
   text(): string;
   cursor(): number;
   setText(text: string): void;
-  /** Zastępuje wszystkie wyniki skalarne pod zapytaniami. */
-  showInlineResults(results: InlineResult[]): void;
+  /** Usuwa wyniki skalarne zapytań nachodzących na `ranges` i dodaje `results`; pozostałe wyniki zostają. */
+  replaceInlineResults(ranges: TextRange[], results: InlineResult[]): void;
   /** Formatuje zaznaczenie albo - bez zaznaczenia - całą treść; rzuca wyjątek przy błędzie składni. */
   format(): void;
   /** Zastępuje podkreślenia błędów; pierwsze przewija do widoku. */
@@ -95,7 +102,7 @@ class InlineResultWidget extends WidgetType {
   }
 }
 
-const setInlineResults = StateEffect.define<InlineResult[]>();
+export const inlineResultsEffect = StateEffect.define<{ ranges: TextRange[]; results: InlineResult[] }>();
 
 /** Podkreślenie miejsca błędu składni; pusta lista usuwa podkreślenia. */
 export interface ErrorMark {
@@ -126,24 +133,31 @@ const errorMarksField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-const inlineResultsField = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(decorations, transaction) {
-    let updated = decorations.map(transaction.changes);
+/** Wyniki skalarne razem z zakresem ich zapytań, przesuwanym przy edycji; zapytanie usunięte w całości traci wynik. */
+export const inlineResultsField = StateField.define<InlineResult[]>({
+  create: () => [],
+  update(results, transaction) {
+    let updated = transaction.docChanged
+      ? results
+        .map((result) => ({ ...result, from: transaction.changes.mapPos(result.from, 1), to: transaction.changes.mapPos(result.to, -1) }))
+        .filter((result) => result.from < result.to)
+      : results;
     for (const effect of transaction.effects) {
-      if (effect.is(setInlineResults)) {
-        const document = transaction.state.doc;
-        updated = Decoration.set(
-          effect.value
-            .filter((result) => result.position <= document.length)
-            .map((result) => Decoration.widget({ widget: new InlineResultWidget(result.label, result.value), block: true, side: 1 }).range(document.lineAt(result.position).to)),
-          true,
-        );
+      if (effect.is(inlineResultsEffect)) {
+        const length = transaction.state.doc.length;
+        const overlaps = (result: InlineResult) => effect.value.ranges.some((range) => result.from <= range.to && range.from <= result.to);
+        updated = [
+          ...updated.filter((result) => !overlaps(result)),
+          ...effect.value.results.filter((result) => result.from < result.to && result.to <= length),
+        ];
       }
     }
     return updated;
   },
-  provide: (field) => EditorView.decorations.from(field),
+  provide: (field) => EditorView.decorations.compute([field], (state) => Decoration.set(
+    state.field(field).map((result) => Decoration.widget({ widget: new InlineResultWidget(result.label, result.value), block: true, side: 1 }).range(state.doc.lineAt(result.to).to)),
+    true,
+  )),
 });
 
 export function createEditor(parent: HTMLElement, initialText: string, onRun: () => void, onExplain: () => void, onFormat: () => void): SqlEditor {
@@ -222,7 +236,7 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
     text: () => view.state.doc.toString(),
     cursor: () => view.state.selection.main.head,
     setText: (text) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }),
-    showInlineResults: (results) => view.dispatch({ effects: setInlineResults.of(results) }),
+    replaceInlineResults: (ranges, results) => view.dispatch({ effects: inlineResultsEffect.of({ ranges, results }) }),
     showErrorMarks: (marks) => view.dispatch({
       effects: marks.length > 0 && marks[0].to <= view.state.doc.length
         ? [setErrorMarks.of(marks), EditorView.scrollIntoView(marks[0].from, { y: 'center' })]
