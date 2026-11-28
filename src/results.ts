@@ -42,6 +42,7 @@ export class ResultTab {
    */
   private scroll = { left: 0, top: 0 };
   private gridWrap: HTMLElement | null = null;
+  private statusLine: HTMLElement | null = null;
   /** Kolumny poprzedniego wyniku pokazywanego (wyciszonego) w trakcie ponownego wykonania; `null` poza nim. */
   private stale: QueryOutcome | null = null;
   /** Pola czasu i liczby wierszy w linii statusu wykonywanego zapytania (z ostatniego renderu). */
@@ -242,7 +243,8 @@ export class ResultTab {
 
   render(container: HTMLElement): void {
     clear(container);
-    container.append(this.renderStatus());
+    this.statusLine = this.renderStatus();
+    container.append(this.statusLine);
     const planned = this.planResult();
     if (planned) {
       container.append(planned.plan && this.planView === 'plan' ? renderPlan(planned.plan) : renderJson(planned.json));
@@ -350,7 +352,11 @@ export class ResultTab {
       const rowIndex = page.rowIndexes[position];
       const tr = h('tr', {
         class: this.selected.has(rowIndex) ? 'sel' : '',
+        'data-row': rowIndex,
+        // Shift+klik zaznacza zakres wierszy - bez rozciągania przy okazji zaznaczenia tekstu.
+        onmousedown: (event: MouseEvent) => { if (event.shiftKey) event.preventDefault(); },
         onclick: (event: MouseEvent) => this.select(rowIndex, event.ctrlKey, event.shiftKey),
+        ondblclick: (event: MouseEvent) => selectCellText(event.target as HTMLElement),
       }, h('td', { class: 'rn' }, String(page.page * this.host.pageSize() + position + 1)));
       row.forEach((value, column) => {
         const numeric = outcome.columns[column]?.numeric;
@@ -420,6 +426,25 @@ export class ResultTab {
       this.selected = new Set([rowIndex]);
     }
     this.lastClicked = rowIndex;
-    this.host.changed(this);
+    // Bez przerysowania tabeli (zaznaczenie tekstu dwuklikiem i przewinięcie zostają): klasy wierszy i linia statusu.
+    this.gridWrap?.querySelectorAll<HTMLElement>('tr[data-row]').forEach((row) => {
+      row.classList.toggle('sel', this.selected.has(Number(row.dataset.row)));
+    });
+    const status = this.renderStatus();
+    this.statusLine?.replaceWith(status);
+    this.statusLine = status;
   }
+}
+
+/** Dwuklik w komórce zaznacza całą jej wartość (przeglądarka zaznaczyłaby tylko słowo). */
+function selectCellText(target: HTMLElement): void {
+  const cell = target.closest('td');
+  if (!cell || cell.classList.contains('rn')) {
+    return;
+  }
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 }

@@ -95,6 +95,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   i selectów) [styles.css:body]; w JSON-ie planu i treści błędu wyniku Ctrl+A zaznacza tylko ten blok
   [dom.ts:selectableBlock].
 - Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].
+- Zaznaczanie wierszy (klik, Ctrl, Shift) nie przerysowuje tabeli - zmienia klasy wierszy i linię statusu; Shift+klik
+  nie zaznacza przy okazji tekstu; dwuklik w komórce zaznacza całą jej wartość [results.ts:select, selectCellText].
 - Tabela wyniku zachowuje przewinięcie (poziom i pion) przy ponownym renderze - zaznaczanie wierszy, maskowanie,
   powrót do zakładki; nowa strona i sortowanie przewijają w pionie na górę [results.ts:scroll, render].
 - Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort]; znacznik
