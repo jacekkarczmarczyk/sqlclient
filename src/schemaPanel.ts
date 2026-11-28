@@ -212,6 +212,14 @@ export function createSchemaPanel(
     return label ? h('span', { class: `schema-badge ${label.toLowerCase()}`, title: { PK: 'Primary key', UQ: 'Unique', IDX: 'Part of an index' }[label] }, label) : null;
   };
 
+  /** ON DELETE, które coś robi z wierszami (CASCADE, SET NULL); RESTRICT / NO ACTION - bez odznaki. */
+  const onDeleteBadge = (rule: string): HTMLElement | null => {
+    const upper = rule.toUpperCase();
+    return upper === 'CASCADE' || upper === 'SET NULL'
+      ? h('span', { class: `schema-badge ${upper === 'CASCADE' ? 'cascade' : 'setnull'}` }, upper)
+      : null;
+  };
+
   const generatedBadge = (extra: string): HTMLElement | null => {
     const kind = generationKind(extra);
     return kind ? h('span', { class: 'schema-badge gen', title: `Generated column (${kind})` }, 'GEN') : null;
@@ -234,10 +242,10 @@ export function createSchemaPanel(
         h('span', { class: 'schema-type' }, index.columns)))),
       section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row schema-link', title: `${key.name}\nON UPDATE ${key.onUpdate}\nON DELETE ${key.onDelete}\n\nClick to go to ${tableOf(key.references)}`, onclick: () => reveal(tableOf(key.references)) },
         h('span', { class: 'schema-name' }, key.column),
-        h('span', { class: 'schema-type' }, `→ ${key.references}`)))),
+        h('span', { class: 'schema-type' }, `→ ${key.references}`, onDeleteBadge(key.onDelete))))),
       section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row schema-link', title: `${reference.name}\nON UPDATE ${reference.onUpdate}\nON DELETE ${reference.onDelete}\n\nClick to go to ${tableOf(reference.from)}`, onclick: () => reveal(tableOf(reference.from)) },
         h('span', { class: 'schema-name' }, reference.from),
-        h('span', { class: 'schema-type' }, `→ ${reference.column}`)))));
+        h('span', { class: 'schema-type' }, `→ ${reference.column}`, onDeleteBadge(reference.onDelete))))));
   };
 
   /** Szacowana liczba wierszy i rozmiar (dane + indeksy) w wierszu tabeli, skrótowo; dokładnie w podpowiedzi. */

@@ -151,6 +151,8 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 .schema-badge.uq { background: #1f3b5a; color: #a9cdf5; }
 .schema-badge.idx { background: var(--border); color: var(--muted); }
 .schema-badge.gen { background: #3a2a52; color: #c9b3f0; }
+.schema-badge.cascade { background: #5a1f1f; color: #ffb3b3; }
+.schema-badge.setnull { background: #4a3b12; color: #f3cf7a; }
 .editor-host { height: 38%; min-height: 120px; border-bottom: 1px solid var(--border); overflow: hidden; }
 .editor-host .cm-editor { height: 100%; font-family: var(--mono); font-size: 13px; }
 .editor-host .cm-scroller { font-family: var(--mono); }
