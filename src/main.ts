@@ -453,6 +453,12 @@ async function start(): Promise<void> {
       event.preventDefault();
       void copyResult('markdown', 'selected', true);
     }
+    // Ctrl+Alt+F po kodzie klawisza: na Windows Ctrl+Alt to AltGr, więc `key` bywa znakiem układu klawiatury i skrót
+    // edytora go nie rozpoznaje; działa też, gdy fokus jest poza edytorem. Obsłużony już przez edytor - pomijany.
+    if (event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey && event.code === 'KeyF' && !event.defaultPrevented && !document.querySelector('.overlay')) {
+      event.preventDefault();
+      formatCurrent();
+    }
   });
   await listen<{ sql: string; connectionId: string | null; title: string | null }>('put-in-editor', (event) => {
     addEditorTab(event.payload.sql, event.payload.connectionId ?? undefined, event.payload.title ?? `from Claude ${tabCounter + 1}`);

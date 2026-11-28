@@ -18,7 +18,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - `main.ts:start` - punkt wejścia: montuje UI w `#app`, odtwarza zakładki, nasłuchuje zdarzeń Tauri `put-in-editor`
   (`{sql, connectionId, title}`) i `history-changed` [main.ts:start].
 - Skróty: Ctrl+Enter - uruchom, Ctrl+Shift+E - EXPLAIN, Ctrl+Alt+F - formatuj [editor.ts:createEditor];
-  Ctrl+Shift+C - kopiuj zamaskowany Markdown aktywnego wyniku [main.ts:start].
+  Ctrl+Shift+C - kopiuj zamaskowany Markdown aktywnego wyniku; Ctrl+Alt+F także poza edytorem i po kodzie klawisza
+  (`KeyF`), bo na Windows Ctrl+Alt to AltGr [main.ts:start].
 - Menu zakładki (prawy przycisk): Rename…, Close, Close Others, Close Tabs to the Left/Right, Close All; dwuklik -
   zmiana nazwy [main.ts:openTabMenu].
 - Okna: `openConnectionsDialog`, `openMaskedCopyDialog`, `openRulesDialog`, `openHistoryDialog`, `openMcpDialog`,
