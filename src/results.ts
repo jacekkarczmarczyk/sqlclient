@@ -135,7 +135,12 @@ export class ResultTab {
     return this.page?.rowIndexes ?? [];
   }
 
+  /** Ikonka stanu na zakładce, w pudełku o stałym rozmiarze - zmiana stanu nie przesuwa zakładki. */
   tabIcon(): HTMLElement {
+    return h('span', { class: 'tab-icon' }, this.stateIcon());
+  }
+
+  private stateIcon(): HTMLElement {
     switch (this.state) {
       case 'running':
         return h('span', { class: 'spinner' });
