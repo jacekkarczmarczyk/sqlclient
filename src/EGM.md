@@ -39,7 +39,9 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   `parsePlan`, `Plan`, `PlanStep`, `Finding` [plan.ts]; `renderPlan` [planView.ts]; `createSchemaPanel`
   (`show`, `refresh`, `reset`) [schemaPanel.ts].
 - Panel schematu po prawej (przycisk „Schema” w górnym pasku chowa i pokazuje, `localStorage`
-  `sql-client.schemaPanel`): tabele połączenia aktywnej zakładki z szacowaną liczbą wierszy; strzałka przy tabeli
+  `sql-client.schemaPanel`): tabele połączenia aktywnej zakładki z szacowaną liczbą wierszy; pole pod nagłówkiem
+  filtruje je po fragmencie nazwy (bez względu na wielkość liter, licznik „znalezione / wszystkie”, Escape czyści,
+  filtr zostaje przy odświeżaniu i zmianie połączenia); strzałka przy tabeli
   (tylko ona, nie cały wiersz) rozwija, a dwuklik na wierszu tabeli otwiera nową zakładkę wyników z nazwą tabeli
   i ikonką tabeli, na połączeniu bieżącej zakładki, bez zmiany edytora - ze stronicowaniem i sortowaniem po stronie
   serwera; liczba wierszy szacowana („~N rows approx”), klik liczy dokładną z kręciołkiem

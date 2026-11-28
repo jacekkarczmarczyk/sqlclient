@@ -113,6 +113,9 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 .schema-title { font-weight: 600; }
 .schema-refresh { padding: 4px 6px; color: var(--muted); }
 .schema-refresh:hover { color: var(--text); }
+.schema-filter-row { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.schema-filter { width: 100%; padding: 3px 8px; font: 12px var(--mono); }
+.schema-filter:focus { outline: none; border-color: var(--accent); }
 .schema-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 0; }
 .schema-empty { padding: 10px 12px; }
 .schema-empty.error, .schema-details.error { color: #ffb3b3; white-space: pre-wrap; }

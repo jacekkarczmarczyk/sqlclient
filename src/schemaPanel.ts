@@ -42,6 +42,24 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
   const collapsedSections = new Map<string, boolean>();
   const list = h('div', { class: 'schema-list' });
   const count = h('span', { class: 'muted' });
+  /** Filtr nazw tabel (fragment, bez względu na wielkość liter); zostaje przy odświeżaniu i zmianie połączenia. */
+  let filter = '';
+  const filterInput: HTMLInputElement = h('input', {
+    type: 'text',
+    class: 'schema-filter',
+    placeholder: 'Filter tables…',
+    'aria-label': 'Filter tables by name',
+    spellcheck: 'false',
+    oninput: () => { filter = filterInput.value.trim().toLowerCase(); list.scrollTop = 0; render(); },
+    onkeydown: (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && filterInput.value) {
+        event.stopPropagation();
+        filterInput.value = '';
+        filter = '';
+        render();
+      }
+    },
+  });
 
   const descriptionKey = (table: string) => `${connectionId}\n${table}`;
   const expandedTables = (): Set<string> => {
@@ -148,9 +166,14 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
       list.append(h('div', { class: 'schema-empty error' }, loaded.message));
       return;
     }
-    count.textContent = String(loaded.value.tables.length);
+    const shown = filter ? loaded.value.tables.filter((table) => table.name.toLowerCase().includes(filter)) : loaded.value.tables;
+    count.textContent = filter ? `${shown.length} / ${loaded.value.tables.length}` : String(loaded.value.tables.length);
+    if (shown.length === 0) {
+      list.append(h('div', { class: 'schema-empty muted' }, filter ? 'No tables match the filter.' : 'No tables.'));
+      return;
+    }
     const open = expandedTables();
-    for (const table of loaded.value.tables) {
+    for (const table of shown) {
       const isOpen = open.has(table.name);
       const toggle = (): void => {
         if (isOpen) {
@@ -203,6 +226,7 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
       h('span', { class: 'schema-title' }, 'Schema'), count,
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn link schema-refresh', title: 'Reload tables, columns and keys from the database', 'aria-label': 'Refresh', onclick: () => refresh() }, icons.refresh())),
+    h('div', { class: 'schema-filter-row' }, filterInput),
     list);
   resizer.addEventListener('mousedown', (start: MouseEvent) => {
     start.preventDefault();
