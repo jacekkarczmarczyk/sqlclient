@@ -136,6 +136,7 @@ body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; 
 .schema-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); user-select: text; }
 .schema-name .schema-badge { user-select: none; }
 .schema-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 11px var(--mono); }
+.schema-hit { background: rgba(243,207,122,.28); color: inherit; border-radius: 2px; }
 .schema-badge { margin-left: 5px; padding: 0 4px; border-radius: 3px; font-size: 9px; font-weight: 600; vertical-align: 1px; }
 .schema-badge.pk { background: #4a3b12; color: #f3cf7a; }
 .schema-badge.uq { background: #1f3b5a; color: #a9cdf5; }

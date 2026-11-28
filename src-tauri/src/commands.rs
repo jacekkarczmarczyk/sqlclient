@@ -193,6 +193,11 @@ pub async fn describe_schema(engine: EngineState<'_>, connection_id: String, tab
 }
 
 #[tauri::command]
+pub async fn schema_columns(engine: EngineState<'_>, connection_id: String) -> Result<serde_json::Value, String> {
+    engine.schema_columns(&connection_id).await
+}
+
+#[tauri::command]
 pub fn clear_history(engine: EngineState<'_>, user: bool, claude: bool) -> Result<(), String> {
     engine.clear_history(user, claude)
 }

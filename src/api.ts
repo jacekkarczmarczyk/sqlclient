@@ -126,6 +126,16 @@ export interface SchemaTables {
   tables: { name: string; estimatedRows: number | null }[];
 }
 
+/** Kolumna z listy wszystkich kolumn bazy (szukanie w panelu schematu). */
+export interface SchemaColumn {
+  table: string;
+  name: string;
+  type: string;
+  nullable: boolean;
+  key: string;
+  extra: string;
+}
+
 export interface TableDescription {
   table: string;
   columns: { name: string; type: string; nullable: boolean; key: string; extra: string }[];
@@ -159,6 +169,7 @@ export const api = {
   countTableRows: (resultId: string) => invoke<number>('count_table_rows', { resultId }),
   schemaTables: (connectionId: string) => invoke<SchemaTables>('describe_schema', { connectionId, table: null }),
   describeTable: (connectionId: string, table: string) => invoke<TableDescription>('describe_schema', { connectionId, table }),
+  schemaColumns: (connectionId: string) => invoke<SchemaColumn[]>('schema_columns', { connectionId }),
   installStatus: () => invoke<InstallStatus>('install_status'),
   installApp: () => invoke<void>('install_app'),
   uninstallApp: () => invoke<void>('uninstall_app'),

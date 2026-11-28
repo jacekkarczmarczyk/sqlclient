@@ -1,5 +1,6 @@
-import { api, errorText, SchemaTables, TableDescription } from './api';
+import { api, errorText, SchemaColumn, SchemaTables, TableDescription } from './api';
 import { clear, h, icons } from './dom';
+import { isEmptyFilter, matchesColumn, matchesTable, matchRanges, parseSchemaFilter, SchemaFilter } from './schemaFilter';
 
 /** Panel schematu bazy po prawej: tabele połączenia, po rozwinięciu kolumny, indeksy i klucze obce. */
 export interface SchemaPanel {
@@ -37,25 +38,28 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
   let connectionId = '';
   const tables = new Map<string, Loaded<SchemaTables>>();
   const descriptions = new Map<string, Loaded<TableDescription>>();
+  /** Kolumny całej bazy pogrupowane po tabelach - wczytywane przy pierwszym szukaniu kolumn w danym połączeniu. */
+  const allColumns = new Map<string, Loaded<Map<string, SchemaColumn[]>>>();
   const expanded = new Map<string, Set<string>>();
   /** Zwinięcie sekcji zmienione przez użytkownika (klucz: połączenie, tabela, sekcja); bez wpisu - domyślne. */
   const collapsedSections = new Map<string, boolean>();
   const list = h('div', { class: 'schema-list' });
   const count = h('span', { class: 'muted' });
-  /** Filtr nazw tabel (fragment, bez względu na wielkość liter); zostaje przy odświeżaniu i zmianie połączenia. */
-  let filter = '';
+  /** Filtr tabel i kolumn (składnia w schemaFilter.ts); zostaje przy odświeżaniu i zmianie połączenia. */
+  let filter: SchemaFilter = parseSchemaFilter('');
   const filterInput: HTMLInputElement = h('input', {
     type: 'text',
     class: 'schema-filter',
-    placeholder: 'Filter tables…',
-    'aria-label': 'Filter tables by name',
+    placeholder: 'Filter: table  .column  :type',
+    title: 'foo - tables with foo in the name\n.foo - columns with foo in the name\ntable.foo - columns with foo in tables with table in the name\ntable. - all columns of those tables\n:json - columns with json in the type\nSpace combines conditions: table :char, .foo :int\nEsc - clear',
+    'aria-label': 'Filter tables and columns',
     spellcheck: 'false',
-    oninput: () => { filter = filterInput.value.trim().toLowerCase(); list.scrollTop = 0; render(); },
+    oninput: () => { filter = parseSchemaFilter(filterInput.value); list.scrollTop = 0; render(); },
     onkeydown: (event: KeyboardEvent) => {
       if (event.key === 'Escape' && filterInput.value) {
         event.stopPropagation();
         filterInput.value = '';
-        filter = '';
+        filter = parseSchemaFilter('');
         render();
       }
     },
@@ -96,6 +100,42 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
       .finally(() => { if (id === connectionId) render(); });
   };
 
+  const loadAllColumns = (): void => {
+    const id = connectionId;
+    if (allColumns.get(id)?.state !== 'ready') {
+      allColumns.set(id, { state: 'loading' });
+    }
+    api.schemaColumns(id)
+      .then((columns) => {
+        const byTable = new Map<string, SchemaColumn[]>();
+        for (const column of columns) {
+          const list = byTable.get(column.table) ?? [];
+          list.push(column);
+          byTable.set(column.table, list);
+        }
+        allColumns.set(id, { state: 'ready', value: byTable });
+      })
+      .catch((error: unknown) => allColumns.set(id, { state: 'error', message: errorText(error) }))
+      .finally(() => { if (id === connectionId) render(); });
+  };
+
+  /** Tekst z podświetlonymi fragmentami filtra. */
+  const highlighted = (text: string, fragments: string[]): (string | HTMLElement)[] => {
+    const parts: (string | HTMLElement)[] = [];
+    let at = 0;
+    for (const [from, to] of matchRanges(text, fragments)) {
+      parts.push(text.slice(at, from), h('mark', { class: 'schema-hit' }, text.slice(from, to)));
+      at = to;
+    }
+    parts.push(text.slice(at));
+    return parts;
+  };
+
+  const columnRow = (column: { name: string; type: string; nullable: boolean; key: string; extra: string }, nameHits: string[] = [], typeHits: string[] = []): HTMLElement =>
+    h('div', { class: 'schema-row', title: [column.type, column.nullable ? 'NULL' : 'NOT NULL', column.extra].filter(Boolean).join(' · ') },
+      h('span', { class: 'schema-name' }, ...highlighted(column.name, nameHits), keyBadge(column.key)),
+      h('span', { class: 'schema-type' }, ...highlighted(column.type, typeHits), column.nullable ? h('span', { class: 'muted' }, ' null') : null));
+
   /** Sekcja opisu tabeli (Columns, Indexes…); klik w nagłówek zwija ją i rozwija - stan per tabela, w pamięci. */
   const section = (table: string, title: string, rows: HTMLElement[]): HTMLElement | null => {
     if (rows.length === 0) {
@@ -130,9 +170,7 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
     }
     const description = loaded.value;
     return h('div', { class: 'schema-details' },
-      section(table, 'Columns', description.columns.map((column) => h('div', { class: 'schema-row', title: [column.type, column.nullable ? 'NULL' : 'NOT NULL', column.extra].filter(Boolean).join(' · ') },
-        h('span', { class: 'schema-name' }, column.name, keyBadge(column.key)),
-        h('span', { class: 'schema-type' }, column.type, column.nullable ? h('span', { class: 'muted' }, ' null') : null)))),
+      section(table, 'Columns', description.columns.map((column) => columnRow(column))),
       section(table, 'Indexes', description.indexes.map((index) => h('div', { class: 'schema-row' },
         h('span', { class: 'schema-name' }, index.name, index.unique ? h('span', { class: 'schema-badge uq' }, 'UQ') : null),
         h('span', { class: 'schema-type' }, index.columns)))),
@@ -166,10 +204,16 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
       list.append(h('div', { class: 'schema-empty error' }, loaded.message));
       return;
     }
-    const shown = filter ? loaded.value.tables.filter((table) => table.name.toLowerCase().includes(filter)) : loaded.value.tables;
-    count.textContent = filter ? `${shown.length} / ${loaded.value.tables.length}` : String(loaded.value.tables.length);
+    const filtered = !isEmptyFilter(filter);
+    const shown = loaded.value.tables.filter((table) => matchesTable(filter, table.name));
+    if (filter.columnMode) {
+      renderColumnMatches(shown, loaded.value.tables.length);
+      return;
+    }
+    count.title = '';
+    count.textContent = filtered ? `${shown.length} / ${loaded.value.tables.length}` : String(loaded.value.tables.length);
     if (shown.length === 0) {
-      list.append(h('div', { class: 'schema-empty muted' }, filter ? 'No tables match the filter.' : 'No tables.'));
+      list.append(h('div', { class: 'schema-empty muted' }, filtered ? 'No tables match the filter.' : 'No tables.'));
       return;
     }
     const open = expandedTables();
@@ -205,9 +249,55 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
     }
   }
 
+  /** Szukanie kolumn: pasujące tabele z samymi pasującymi kolumnami (dopasowanie podświetlone), bez indeksów i kluczy. */
+  function renderColumnMatches(tablesShown: SchemaTables['tables'], total: number): void {
+    const loaded = allColumns.get(connectionId);
+    if (!loaded) {
+      loadAllColumns();
+      list.append(h('div', { class: 'schema-empty muted' }, 'Loading columns…'));
+      return;
+    }
+    if (loaded.state === 'loading') {
+      list.append(h('div', { class: 'schema-empty muted' }, 'Loading columns…'));
+      return;
+    }
+    if (loaded.state === 'error') {
+      list.append(h('div', { class: 'schema-empty error' }, loaded.message));
+      return;
+    }
+    let tableCount = 0;
+    let columnCount = 0;
+    for (const table of tablesShown) {
+      const columns = (loaded.value.get(table.name) ?? []).filter((column) => matchesColumn(filter, column));
+      if (columns.length === 0) {
+        continue;
+      }
+      tableCount += 1;
+      columnCount += columns.length;
+      list.append(
+        h('div', {
+          class: 'schema-table open',
+          title: `${table.name}\n\nDouble-click to show its rows (SELECT *)`,
+          ondblclick: () => onOpenTable(table.name),
+        },
+          h('span', { class: 'schema-toggle', 'aria-hidden': 'true' }),
+          h('span', { class: 'schema-table-name' }, ...highlighted(table.name, filter.tables)),
+          h('span', { class: 'schema-rows', title: 'Matching columns' }, String(columns.length))),
+        h('div', { class: 'schema-details' }, ...columns.map((column) => columnRow(column, filter.columns, filter.types))));
+    }
+    count.textContent = `${tableCount} / ${total}`;
+    count.title = `${columnCount} ${columnCount === 1 ? 'column' : 'columns'} in ${tableCount} ${tableCount === 1 ? 'table' : 'tables'}`;
+    if (tableCount === 0) {
+      list.append(h('div', { class: 'schema-empty muted' }, 'No columns match the filter.'));
+    }
+  }
+
   const refresh = (): void => {
     if (!connectionId) {
       return;
+    }
+    if (allColumns.has(connectionId)) {
+      loadAllColumns();
     }
     // Opisy zwiniętych tabel są zapominane (wczytają się przy rozwinięciu), rozwinięte - wczytywane od nowa.
     const open = expandedTables();
@@ -267,6 +357,7 @@ export function createSchemaPanel(onOpenTable: (table: string) => void): SchemaP
     reset(): void {
       tables.clear();
       descriptions.clear();
+      allColumns.clear();
       const id = connectionId;
       connectionId = '';
       this.show(id);

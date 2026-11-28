@@ -824,6 +824,21 @@ impl Engine {
         Ok(schema)
     }
 
+    /// Kolumny wszystkich tabel bieżącej bazy z typem, NULL i kluczem - do szukania kolumn w panelu schematu.
+    pub async fn schema_columns(&self, connection_id: &str) -> Result<serde_json::Value, String> {
+        let connection = self.connection(connection_id)?;
+        let mut conn = self.prepared_connection(&connection).await?;
+        let sql = "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION";
+        let rows: Vec<(String, String, String, String, String, String)> = conn.query(sql).await.map_err(|error| error.to_string())?;
+        Ok(serde_json::Value::Array(
+            rows.into_iter()
+                .map(|(table, name, column_type, nullable, key, extra)| serde_json::json!({
+                    "table": table, "name": name, "type": column_type, "nullable": nullable == "YES", "key": key, "extra": extra
+                }))
+                .collect(),
+        ))
+    }
+
     /// Opis schematu dla MCP: lista tabel albo kolumny, indeksy i klucze obce jednej tabeli.
     pub async fn describe_schema(&self, connection_id: &str, table: Option<&str>) -> Result<serde_json::Value, String> {
         let connection = self.connection(connection_id)?;

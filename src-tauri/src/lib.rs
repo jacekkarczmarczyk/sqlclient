@@ -47,6 +47,7 @@ pub fn run() {
             commands::clear_history,
             commands::schema_completion,
             commands::describe_schema,
+            commands::schema_columns,
             commands::install_status,
             commands::install_app,
             commands::uninstall_app,
