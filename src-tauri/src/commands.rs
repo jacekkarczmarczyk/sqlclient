@@ -3,7 +3,7 @@
 use crate::config::{self, Connection, Settings};
 use crate::engine::{format_rows, Engine, HistoryEntry, Page, QueryStatus, SortKey, Source, TableOpened};
 use crate::install::{self, InstallStatus};
-use crate::masking::{ColumnMaskState, MaskRule};
+use crate::masking::{ColumnMaskState, ColumnRef, MaskPlan, MaskRule};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -143,6 +143,29 @@ pub fn column_states(engine: EngineState<'_>, result_id: String, tab_rules: Opti
 }
 
 #[derive(Deserialize)]
+pub struct SchemaColumnRef {
+    pub table: String,
+    pub name: String,
+}
+
+/// Stan maskowania kolumny z samych reguł i wszystkie pasujące reguły (w kolejności sprawdzania).
+#[derive(Serialize)]
+pub struct SchemaColumnMask {
+    #[serde(flatten)]
+    pub state: ColumnMaskState,
+    pub rules: Vec<String>,
+}
+
+/// Stan maskowania kolumn tabel według samych reguł użytkownika (bez wartości) - znacznik w panelu schematu.
+#[tauri::command]
+pub fn rule_mask_states(columns: Vec<SchemaColumnRef>) -> Result<Vec<SchemaColumnMask>, String> {
+    let settings = config::load_settings()?;
+    let references: Vec<ColumnRef> = columns.into_iter().map(|column| ColumnRef { name: column.name, table: column.table }).collect();
+    let plan = MaskPlan::new(&references, &[], &settings.mask_rules);
+    Ok((0..references.len()).map(|column| SchemaColumnMask { state: plan.column_state(column), rules: plan.matching_rules(column) }).collect())
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyRequest {
     pub result_id: String,
@@ -190,6 +213,11 @@ pub fn history(engine: EngineState<'_>) -> Vec<HistoryEntry> {
 #[tauri::command]
 pub async fn describe_schema(engine: EngineState<'_>, connection_id: String, table: Option<String>) -> Result<serde_json::Value, String> {
     engine.describe_schema(&connection_id, table.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn generation_expression(engine: EngineState<'_>, connection_id: String, table: String, column: String) -> Result<String, String> {
+    engine.generation_expression(&connection_id, &table, &column).await
 }
 
 #[tauri::command]

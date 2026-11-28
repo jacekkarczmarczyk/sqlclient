@@ -832,6 +832,15 @@ impl Engine {
         row.and_then(|row| row.get::<String, _>(1)).ok_or_else(|| format!("No table {table}."))
     }
 
+    /// Wyrażenie kolumny generowanej (GENERATION_EXPRESSION).
+    pub async fn generation_expression(&self, connection_id: &str, table: &str, column: &str) -> Result<String, String> {
+        let connection = self.connection(connection_id)?;
+        let mut conn = self.prepared_connection(&connection).await?;
+        let sql = "SELECT GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?";
+        let expression: Option<Option<String>> = conn.exec_first(sql, (table, column)).await.map_err(|error| error.to_string())?;
+        expression.flatten().filter(|text| !text.is_empty()).ok_or_else(|| format!("{table}.{column} is not a generated column."))
+    }
+
     /// Kolumny wszystkich tabel bieżącej bazy z typem, NULL i kluczem - do szukania kolumn w panelu schematu.
     pub async fn schema_columns(&self, connection_id: &str) -> Result<serde_json::Value, String> {
         let connection = self.connection(connection_id)?;

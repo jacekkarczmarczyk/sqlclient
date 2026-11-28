@@ -249,6 +249,14 @@ impl MaskPlan {
     }
 
     /// Stan kolumny do pokazania w nagłówku i w oknie kopiowania.
+    /// Wszystkie reguły pasujące do kolumny w kolejności sprawdzania (najpierw z warunkiem), z działaniem.
+    pub fn matching_rules(&self, column: usize) -> Vec<String> {
+        self.column_rules[column]
+            .iter()
+            .map(|(rule, _)| format!("{} ({})", rule.describe(), if rule.action == RuleAction::Mask { "mask" } else { "show" }))
+            .collect()
+    }
+
     pub fn column_state(&self, column: usize) -> ColumnMaskState {
         let rules = &self.column_rules[column];
         if let Some((rule, _)) = rules.iter().find(|(rule, _)| !rule.has_condition()) {

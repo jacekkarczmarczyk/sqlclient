@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event';
-import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings, TableDescription } from './api';
-import { confirmTruncate, maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
+import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, MaskRule, SchemaColumnMask, Settings, TableDescription } from './api';
+import { confirmTruncate, maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openGenerationExpressionDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
 import { append, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
@@ -367,7 +367,55 @@ async function openHistoryMenu(anchor: HTMLElement): Promise<void> {
   ]);
 }
 
-const schemaPanel = createSchemaPanel((table) => void runInNewResultTab(`SELECT * FROM \`${table.replace(/`/g, '``')}\``, table, table), openSchemaTableMenu);
+const schemaPanel = createSchemaPanel((table) => void runInNewResultTab(`SELECT * FROM \`${table.replace(/`/g, '``')}\``, table, table), openSchemaTableMenu, (event, table, column, maskState, generated) => void openSchemaColumnMenu(event, table, column, maskState, generated));
+
+/**
+ * Menu kolumny w panelu schematu: na górze stan maskowania i decydująca reguła (informacja), pod nią reguła bez
+ * warunku `tabela.kolumna` i `*.kolumna` - dodanie (maskuj) albo usunięcie istniejącej. Nowa reguła trafia na początek
+ * listy, bo decyduje pierwsza pasująca (inaczej wzorzec wyżej by wygrał).
+ */
+async function openSchemaColumnMenu(event: MouseEvent, table: string, column: string, maskState: SchemaColumnMask | null, generated: boolean): Promise<void> {
+  event.preventDefault();
+  let settings: Settings;
+  try {
+    settings = await api.getSettings();
+  } catch (error) {
+    toast(errorText(error));
+    return;
+  }
+  const same = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+  const anyTable = (name: string): boolean => name === '' || name === '*';
+  const item = (ruleTable: string): ContextMenuItem => {
+    const label = `${ruleTable}.${column}`;
+    const name = (): HTMLElement => h('span', { class: 'mono' }, label);
+    const matches = (rule: MaskRule): boolean =>
+      rule.whenColumn === '' && same(rule.column, column) && (ruleTable === '*' ? anyTable(rule.table) : same(rule.table, ruleTable));
+    const existing = settings.maskRules.find(matches);
+    const save = (rules: MaskRule[], message: string): Promise<void> => api.saveSettings({ ...settings, maskRules: rules })
+      .then(() => refreshAllColumnStates())
+      .then(() => toast(message))
+      .catch((error: unknown) => toast(errorText(error)));
+    return existing
+      ? { icon: icons.unlock(), label: h('span', {}, 'Remove rule ', name(), ` (${existing.action})`), action: () => void save(settings.maskRules.filter((rule) => !matches(rule)), `Rule ${label} removed`) }
+      : { icon: icons.lock(), label: h('span', {}, 'Mask ', name()), action: () => void save([{ table: ruleTable, column, whenColumn: '', whenValue: '', action: 'mask' }, ...settings.maskRules], `Rule ${label} added`) };
+  };
+  const status: Record<ColumnMaskState['state'], string> = { masked: 'Masked', conditional: 'Masked conditionally', shown: 'Not masked', candidate: 'Not masked' };
+  const info: ContextMenuItem | null = maskState
+    ? {
+      icon: maskState.state === 'masked' || maskState.state === 'conditional' ? icons.lock() : undefined,
+      // Wszystkie pasujące reguły w kolejności sprawdzania - decyduje pierwsza, której warunek jest spełniony. W etykiecie,
+      // nie w `detail`, żeby nie było podpowiedzi (title) z tym samym tekstem.
+      label: h('span', {}, status[maskState.state], h('span', { class: 'detail' }, maskState.rules.length > 0 ? maskState.rules.join('\n') : 'no rule')),
+      disabled: true,
+      action: () => {},
+    }
+    : null;
+  const connectionId = currentTab()?.connectionId ?? '';
+  const generatedItems: (ContextMenuItem | null)[] = generated
+    ? [{ label: 'Show generated expression', action: () => void openGenerationExpressionDialog(connectionId, table, column) }, null]
+    : [];
+  openContextMenu(event, [...(info ? [info, null] : []), ...generatedItems, item(table), item('*')]);
+}
 
 /**
  * Menu tabeli w panelu schematu: CREATE TABLE w okienku i polecenia serwisowe (wynik w nowej zakładce wyników, potem
@@ -779,6 +827,7 @@ async function toggleColumnRule(table: string, column: string, state: ColumnMask
 async function refreshAllColumnStates(): Promise<void> {
   await Promise.all(tabs.flatMap((tab) => tab.results.map((result) => result.refreshColumnStates())));
   renderResults();
+  schemaPanel.maskRulesChanged();
 }
 
 async function reloadConnections(): Promise<void> {

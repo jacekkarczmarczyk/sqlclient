@@ -69,6 +69,11 @@ export interface ColumnMaskState {
   reason: string;
 }
 
+/** Stan maskowania kolumny z panelu schematu (same reguły) i wszystkie pasujące reguły w kolejności sprawdzania. */
+export interface SchemaColumnMask extends ColumnMaskState {
+  rules: string[];
+}
+
 export type MaskMode = 'prefix3' | 'placeholder' | 'hash';
 
 export interface MaskRule {
@@ -171,6 +176,8 @@ export const api = {
   schemaTables: (connectionId: string) => invoke<SchemaTables>('describe_schema', { connectionId, table: null }),
   describeTable: (connectionId: string, table: string) => invoke<TableDescription>('describe_schema', { connectionId, table }),
   schemaColumns: (connectionId: string) => invoke<SchemaColumn[]>('schema_columns', { connectionId }),
+  ruleMaskStates: (columns: { table: string; name: string }[]) => invoke<SchemaColumnMask[]>('rule_mask_states', { columns }),
+  generationExpression: (connectionId: string, table: string, column: string) => invoke<string>('generation_expression', { connectionId, table, column }),
   showCreateTable: (connectionId: string, table: string) => invoke<string>('show_create_table', { connectionId, table }),
   installStatus: () => invoke<InstallStatus>('install_status'),
   installApp: () => invoke<void>('install_app'),

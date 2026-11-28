@@ -112,7 +112,8 @@ export function askText(title: string, label: string, initial = ''): Promise<str
 
 /** Pozycja menu: ikonka (kolumna stałej szerokości), treść i skrót klawiszowy wyrównany do prawej. */
 export interface ContextMenuItem {
-  label: string;
+  /** Tekst albo element (np. z fragmentem `.mono` dla nazwy tabeli i kolumny). */
+  label: string | Node;
   action: () => void;
   disabled?: boolean;
   icon?: Node | string;
@@ -133,6 +134,8 @@ const SVG_START = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" s
 export const icons = {
   copy: () => svgIcon(`${SVG_START}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>`),
   table: () => svgIcon(`${SVG_START}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 10v10"/></svg>`),
+  lock: () => svgIcon(`${SVG_START}<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`),
+  unlock: () => svgIcon(`${SVG_START}<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/></svg>`),
   close: () => svgIcon(`${SVG_START}<path d="M6 6l12 12M18 6L6 18"/></svg>`),
   refresh: () => svgIcon(`${SVG_START}<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`),
   checkbox: (checked: boolean) => svgIcon(checked

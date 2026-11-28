@@ -257,11 +257,11 @@ export async function openDefaultRulesDialog(existing: MaskRule[], onAdd: (rules
   close = openDialog('Add default rules', body, footer);
 }
 
-/** SHOW CREATE TABLE tabeli w okienku z przyciskiem kopiowania. */
-export async function openCreateTableDialog(connectionId: string, table: string): Promise<void> {
+/** SQL tylko do odczytu (z kolorowaniem) w okienku z przyciskiem kopiowania; błąd wczytania - toast. */
+async function openSqlTextDialog(title: string, load: () => Promise<string>): Promise<void> {
   let text: string;
   try {
-    text = await api.showCreateTable(connectionId, table);
+    text = await load();
   } catch (error) {
     toast(errorText(error));
     return;
@@ -270,9 +270,19 @@ export async function openCreateTableDialog(connectionId: string, table: string)
   const footer = h('div', { class: 'foot' },
     h('button', { class: 'btn icon-btn', style: 'margin-right:auto', onclick: () => void writeClipboard(text).then(() => toast('Copied')) }, icons.copy(), 'Copy'),
     h('button', { class: 'btn icon-btn', onclick: () => close() }, icons.close(), 'Close'));
-  const host = h('div', { class: 'create-table' });
+  const host = h('div', { class: 'sql-text' });
   const viewer = createSqlViewer(host, text);
-  close = openDialog(`CREATE TABLE ${table}`, h('div', { class: 'body' }, host), footer, { wide: true, onClose: () => viewer.destroy() });
+  close = openDialog(title, h('div', { class: 'body' }, host), footer, { wide: true, onClose: () => viewer.destroy() });
+}
+
+/** SHOW CREATE TABLE tabeli w okienku z przyciskiem kopiowania. */
+export function openCreateTableDialog(connectionId: string, table: string): Promise<void> {
+  return openSqlTextDialog(`CREATE TABLE ${table}`, () => api.showCreateTable(connectionId, table));
+}
+
+/** Wyrażenie kolumny generowanej w okienku z przyciskiem kopiowania. */
+export function openGenerationExpressionDialog(connectionId: string, table: string, column: string): Promise<void> {
+  return openSqlTextDialog(`Generated column ${table}.${column}`, () => api.generationExpression(connectionId, table, column));
 }
 
 /**

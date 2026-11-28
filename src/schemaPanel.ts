@@ -1,4 +1,4 @@
-import { api, errorText, SchemaColumn, SchemaTables, TableDescription } from './api';
+import { api, errorText, SchemaColumn, SchemaColumnMask, SchemaTables, TableDescription } from './api';
 import { clear, formatBytes, h, icons } from './dom';
 import { isEmptyFilter, matchesColumn, matchesTable, matchRanges, parseSchemaFilter, SchemaFilter } from './schemaFilter';
 
@@ -11,6 +11,8 @@ export interface SchemaPanel {
   refresh(): void;
   /** Zapomina wszystko (np. po zmianie połączeń). */
   reset(): void;
+  /** Reguły maskowania się zmieniły - znaczniki kolumn liczone od nowa. */
+  maskRulesChanged(): void;
 }
 
 const WIDTH_KEY = 'sql-client.schemaPanelWidth';
@@ -31,13 +33,23 @@ function readWidth(): number {
   }
 }
 
+/** Rodzaj kolumny generowanej z EXTRA („VIRTUAL GENERATED”, „STORED GENERATED”, w MariaDB też „PERSISTENT”) albo null. */
+function generationKind(extra: string): string | null {
+  return /\b(VIRTUAL|STORED|PERSISTENT)\s+GENERATED\b/i.exec(extra)?.[1].toUpperCase() ?? null;
+}
+
 type Loaded<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; value: T };
 
 /**
  * @param onOpenTable Dwuklik na tabeli - pokazanie jej wierszy (np. SELECT * w nowej zakładce wyników).
  * @param onTableMenu Prawy przycisk na tabeli - menu tabeli.
+ * @param onColumnMenu Prawy przycisk na kolumnie - menu kolumny (reguły maskowania).
  */
-export function createSchemaPanel(onOpenTable: (table: string) => void, onTableMenu: (event: MouseEvent, table: SchemaTables['tables'][number]) => void): SchemaPanel {
+export function createSchemaPanel(
+  onOpenTable: (table: string) => void,
+  onTableMenu: (event: MouseEvent, table: SchemaTables['tables'][number]) => void,
+  onColumnMenu: (event: MouseEvent, table: string, column: string, maskState: SchemaColumnMask | null, generated: boolean) => void,
+): SchemaPanel {
   let connectionId = '';
   const tables = new Map<string, Loaded<SchemaTables>>();
   const descriptions = new Map<string, Loaded<TableDescription>>();
@@ -134,10 +146,47 @@ export function createSchemaPanel(onOpenTable: (table: string) => void, onTableM
     return parts;
   };
 
-  const columnRow = (column: { name: string; type: string; nullable: boolean; key: string; extra: string }, nameHits: string[] = [], typeHits: string[] = []): HTMLElement =>
-    h('div', { class: 'schema-row', title: [column.type, column.nullable ? 'NULL' : 'NOT NULL', column.extra].filter(Boolean).join(' · ') },
-      h('span', { class: 'schema-name' }, ...highlighted(column.name, nameHits), keyBadge(column.key)),
+  /**
+   * Stan maskowania kolumn z samych reguł (Copy masked i MCP) - wspólny dla połączeń, bo reguły są globalne; liczony
+   * w backendzie przy pierwszym pokazaniu kolumny, czyszczony po zmianie reguł.
+   */
+  const maskStates = new Map<string, SchemaColumnMask>();
+  const maskPending = new Set<string>();
+  const maskKey = (table: string, column: string): string => `${table.toLowerCase()}\n${column.toLowerCase()}`;
+  const ensureMaskStates = (table: string, columns: { name: string }[]): void => {
+    const missing = columns.filter((column) => !maskStates.has(maskKey(table, column.name)) && !maskPending.has(maskKey(table, column.name)));
+    if (missing.length === 0) {
+      return;
+    }
+    missing.forEach((column) => maskPending.add(maskKey(table, column.name)));
+    api.ruleMaskStates(missing.map((column) => ({ table, name: column.name })))
+      .then((states) => states.forEach((state, index) => maskStates.set(maskKey(table, missing[index].name), state)))
+      .catch(() => { /* bez znaczników - panel działa dalej */ })
+      .finally(() => {
+        missing.forEach((column) => maskPending.delete(maskKey(table, column.name)));
+        render();
+      });
+  };
+
+  const maskMark = (table: string, column: string): HTMLElement | null => {
+    const state = maskStates.get(maskKey(table, column));
+    if (state?.state === 'masked' || state?.state === 'conditional') {
+      const mark = h('span', { class: `schema-mask ${state.state}` });
+      mark.append(icons.lock());
+      return mark;
+    }
+    return null;
+  };
+
+  const columnRow = (table: string, column: { name: string; type: string; nullable: boolean; key: string; extra: string }, nameHits: string[] = [], typeHits: string[] = []): HTMLElement => {
+    return h('div', {
+      class: 'schema-row',
+      oncontextmenu: (event: MouseEvent) => onColumnMenu(event, table, column.name, maskStates.get(maskKey(table, column.name)) ?? null, generationKind(column.extra) !== null),
+    },
+      maskMark(table, column.name),
+      h('span', { class: 'schema-name' }, ...highlighted(column.name, nameHits), keyBadge(column.key), generatedBadge(column.extra)),
       h('span', { class: 'schema-type' }, ...highlighted(column.type, typeHits), column.nullable ? h('span', { class: 'muted' }, ' null') : null));
+  };
 
   /** Sekcja opisu tabeli (Columns, Indexes…); klik w nagłówek zwija ją i rozwija - stan per tabela, w pamięci. */
   const section = (table: string, title: string, rows: HTMLElement[]): HTMLElement | null => {
@@ -163,6 +212,11 @@ export function createSchemaPanel(onOpenTable: (table: string) => void, onTableM
     return label ? h('span', { class: `schema-badge ${label.toLowerCase()}`, title: { PK: 'Primary key', UQ: 'Unique', IDX: 'Part of an index' }[label] }, label) : null;
   };
 
+  const generatedBadge = (extra: string): HTMLElement | null => {
+    const kind = generationKind(extra);
+    return kind ? h('span', { class: 'schema-badge gen', title: `Generated column (${kind})` }, 'GEN') : null;
+  };
+
   const renderDescription = (table: string): HTMLElement => {
     const loaded = descriptions.get(descriptionKey(table));
     if (!loaded || loaded.state === 'loading') {
@@ -172,8 +226,9 @@ export function createSchemaPanel(onOpenTable: (table: string) => void, onTableM
       return h('div', { class: 'schema-details error' }, loaded.message);
     }
     const description = loaded.value;
+    ensureMaskStates(table, description.columns);
     return h('div', { class: 'schema-details' },
-      section(table, 'Columns', description.columns.map((column) => columnRow(column))),
+      section(table, 'Columns', description.columns.map((column) => columnRow(table, column))),
       section(table, 'Indexes', description.indexes.map((index) => h('div', { class: 'schema-row' },
         h('span', { class: 'schema-name' }, index.name, index.unique ? h('span', { class: 'schema-badge uq' }, 'UQ') : null),
         h('span', { class: 'schema-type' }, index.columns)))),
@@ -317,6 +372,7 @@ export function createSchemaPanel(onOpenTable: (table: string) => void, onTableM
       }
       tableCount += 1;
       columnCount += columns.length;
+      ensureMaskStates(table.name, columns);
       list.append(
         h('div', {
           class: 'schema-table open',
@@ -327,7 +383,7 @@ export function createSchemaPanel(onOpenTable: (table: string) => void, onTableM
           h('span', { class: 'schema-toggle', 'aria-hidden': 'true' }),
           h('span', { class: 'schema-table-name' }, ...highlighted(table.name, filter.tables)),
           h('span', { class: 'schema-rows', title: 'Matching columns' }, String(columns.length))),
-        h('div', { class: 'schema-details' }, ...columns.map((column) => columnRow(column, filter.columns, filter.types))));
+        h('div', { class: 'schema-details' }, ...columns.map((column) => columnRow(table.name, column, filter.columns, filter.types))));
     }
     count.textContent = `${tableCount} / ${total}`;
     count.title = `${columnCount} ${columnCount === 1 ? 'column' : 'columns'} in ${tableCount} ${tableCount === 1 ? 'table' : 'tables'}`;
@@ -405,6 +461,10 @@ export function createSchemaPanel(onOpenTable: (table: string) => void, onTableM
       const id = connectionId;
       connectionId = '';
       this.show(id);
+    },
+    maskRulesChanged(): void {
+      maskStates.clear();
+      render();
     },
   };
 }
