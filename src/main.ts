@@ -328,9 +328,10 @@ function renderToolbar(): void {
     },
   }, ...[50, 100, 500, 1000].map((size) => h('option', { value: size, selected: size === pageSize }, String(size))));
   toolbar.append(
-    h('button', { class: 'btn primary', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(false) }, '▶ Run'),
+    tab?.running
+      ? h('button', { class: 'btn danger', style: 'min-width:84px', title: 'Stop the running query (KILL QUERY)', onclick: () => void cancelRunning() }, '■ Cancel')
+      : h('button', { class: 'btn primary', style: 'min-width:84px', disabled: !tab?.connectionId, onclick: () => void runStatements(false) }, '▶ Run'),
     h('span', { class: 'kbd' }, 'Ctrl+Enter · selection or the query at the cursor · Ctrl+Shift+Enter · in new result tabs · Ctrl+Shift+F · format'),
-    h('button', { class: 'btn', disabled: !tab?.running, onclick: () => void cancelRunning() }, '■ Cancel'),
     h('button', { class: 'btn', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(true) }, 'EXPLAIN'),
     h('span', { class: 'spacer' }),
     h('span', { class: 'kbd' }, 'Rows per page'),
