@@ -8,8 +8,8 @@ export interface ResultHost {
   /** Przełącza regułę maskowania kolumny (tabela, kolumna) po kliknięciu znacznika w nagłówku. */
   toggleColumnRule(table: string, column: string, state: ColumnMaskState): Promise<void>;
   changed(tab: ResultTab): void;
-  /** Przyciski działań na wyniku z wierszami (kopiowanie) - w linii statusu wyniku. */
-  resultActions(tab: ResultTab): HTMLElement;
+  /** Przyciski działań na zakończonym wyniku (ponowne wykonanie, kopiowanie) - na końcu linii statusu wyniku. */
+  resultActions(tab: ResultTab): HTMLElement[];
 }
 
 /** Jedno wykonane zapytanie: stan, postęp i wynik ze stronicowaniem, sortowaniem i zaznaczaniem wierszy. */
@@ -56,8 +56,15 @@ export class ResultTab {
     };
   }
 
-  /** Wykonuje zapytanie i czeka na koniec; zwraca, czy się udało. */
+  /** Wykonuje zapytanie i czeka na koniec; zwraca, czy się udało. Ponowne wykonanie zwalnia poprzedni wynik. */
   async run(): Promise<boolean> {
+    this.release();
+    this.status = null;
+    this.error = null;
+    this.page = null;
+    this.pageIndex = 0;
+    this.selected = new Set();
+    this.lastClicked = null;
     this.state = 'running';
     this.host.changed(this);
     try {
@@ -209,12 +216,14 @@ export class ResultTab {
         if (this.selected.size > 0) {
           line.append(h('span', {}, 'selected: ', h('b', {}, String(this.selected.size))));
         }
-        line.append(h('span', { class: 'spacer' }), this.host.resultActions(this));
       } else {
         line.append(h('span', {}, 'affected rows: ', h('b', {}, formatNumber(outcome.affectedRows))));
       }
     } else {
       line.append(h('span', { class: 'icon-err' }, this.state === 'cancelled' ? '■ Cancelled' : '✖ Error'), h('span', { class: 'error' }, this.error ?? ''));
+    }
+    if (this.state === 'done' || this.state === 'error' || this.state === 'cancelled') {
+      line.append(h('span', { class: 'spacer' }), ...this.host.resultActions(this));
     }
     return line;
   }

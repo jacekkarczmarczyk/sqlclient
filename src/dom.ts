@@ -118,6 +118,7 @@ const SVG_START = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" s
 
 export const icons = {
   copy: () => svgIcon(`${SVG_START}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>`),
+  refresh: () => svgIcon(`${SVG_START}<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`),
   checkbox: (checked: boolean) => svgIcon(checked
     ? `${SVG_START}<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 12l3.5 3.5L17 9"/></svg>`
     : `${SVG_START}<rect x="3" y="3" width="18" height="18" rx="3"/></svg>`),

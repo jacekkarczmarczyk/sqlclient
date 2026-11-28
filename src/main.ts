@@ -64,7 +64,10 @@ const host: ResultHost = {
       }
     }
   },
-  resultActions: () => copyButton,
+  resultActions: (result) => [
+    h('button', { class: 'btn icon-btn', title: 'Run the same query again on the same connection, in this tab', onclick: () => void rerunResult(result) }, icons.refresh(), 'Run again'),
+    ...(result.resultId ? [copyButton] : []),
+  ],
 };
 
 function connectionById(id: string): ConnectionView | undefined {
@@ -530,6 +533,24 @@ async function runStatements(explain: boolean, newTabs = false): Promise<void> {
   tab.editor.showRunning(null);
   tab.running = false;
   renderAll();
+  void refreshHistory?.();
+}
+
+/**
+ * „Run again”: to samo zapytanie na tym samym połączeniu, nowy wynik w tej samej zakładce. Wynik skalarny i ikonki
+ * w edytorze się nie zmieniają (zapytanie w edytorze mogło zostać zmienione albo przesunięte).
+ */
+async function rerunResult(result: ResultTab): Promise<void> {
+  const tab = tabs.find((candidate) => candidate.results.includes(result));
+  if (!tab || tab.running) {
+    return;
+  }
+  tab.running = true;
+  renderAll();
+  await result.run();
+  tab.running = false;
+  renderAll();
+  tab.editor.view.focus();
   void refreshHistory?.();
 }
 
