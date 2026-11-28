@@ -334,6 +334,26 @@ function openCopyMenu(anchor: HTMLElement): void {
 // Kopiowanie dotyczy zawsze wyniku pokazanego w panelu (aktywnego), więc wystarcza jeden przycisk przenoszony do niego.
 const copyButton: HTMLButtonElement = h('button', { class: 'btn icon-btn', onclick: (): void => openCopyMenu(copyButton) }, icons.copy(), 'Copy ▾');
 
+/** Menu strzałki przy Run: wybór połączenia zmienia połączenie zakładki (baner i chipy razem z nim) i uruchamia zapytanie. */
+function openRunOnMenu(anchor: HTMLElement): void {
+  const tab = currentTab();
+  openMenuBelow(anchor, connections.map((connection) => ({
+    // Kolor połączenia jak w oknie Connections; bieżące połączenie z białą ramką.
+    icon: h('span', { class: connection.id === tab.connectionId ? 'swatch sel' : 'swatch', style: `background:${connection.color};width:12px;height:12px;margin:0;cursor:inherit` }),
+    label: connection.name,
+    shortcut: connection.readOnly ? 'read-only' : undefined,
+    action: () => {
+      if (tab.connectionId !== connection.id) {
+        tab.connectionId = connection.id;
+        saveTabs();
+        void loadSchema(connection.id);
+        renderAll();
+      }
+      void runStatements(false);
+    },
+  })));
+}
+
 function renderToolbar(): void {
   clear(toolbar);
   const tab = currentTab();
@@ -346,8 +366,10 @@ function renderToolbar(): void {
   }, ...[50, 100, 500, 1000].map((size) => h('option', { value: size, selected: size === pageSize }, String(size))));
   toolbar.append(
     tab?.running
-      ? h('button', { class: 'btn danger', style: 'min-width:84px', title: 'Stop the running query (KILL QUERY)', onclick: () => void cancelRunning() }, '■ Cancel')
-      : h('button', { class: 'btn primary', style: 'min-width:84px', disabled: !tab?.connectionId, onclick: () => void runStatements(false) }, '▶ Run'),
+      ? h('button', { class: 'btn danger', style: 'min-width:108px', title: 'Stop the running query (KILL QUERY)', onclick: () => void cancelRunning() }, '■ Cancel')
+      : h('span', { class: 'split-btn' },
+        h('button', { class: 'btn primary', style: 'min-width:84px', disabled: !tab?.connectionId, onclick: () => void runStatements(false) }, '▶ Run'),
+        h('button', { class: 'btn primary', title: 'Run on another connection', disabled: connections.length === 0, onclick: (event: Event) => openRunOnMenu(event.currentTarget as HTMLElement) }, '▾')),
     h('span', { class: 'kbd' }, 'Ctrl+Enter · selection or the query at the cursor · Ctrl+Shift+Enter · in new result tabs · Ctrl+Shift+F · format'),
     h('button', { class: 'btn', disabled: tab?.running || !tab?.connectionId, onclick: () => void runStatements(true) }, 'EXPLAIN'),
     h('span', { class: 'spacer' }),

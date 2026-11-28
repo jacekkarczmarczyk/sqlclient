@@ -42,6 +42,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   zaznaczenia - zapytanie pod kursorem; pierwszy błąd przerywa resztę (`skipped`); Run zastępuje aktywną zakładkę
   wyników (zwalnia jej wynik; kilka zapytań - kilka zakładek w jej miejscu; pozostałe zostają), Ctrl+Shift+Enter
   dopisuje nowe za obecnymi [main.ts:runStatements].
+- Run to split button: strzałka otwiera listę połączeń; wybór zmienia połączenie zakładki (jak select w górnym pasku)
+  i od razu uruchamia [main.ts:renderToolbar, openRunOnMenu].
 - Przycisk Run w trakcie wykonywania zamienia się w Cancel (anuluje bieżące zapytanie, kolejne są pomijane); osobnego
   Cancel w pasku nie ma [main.ts:renderToolbar, cancelRunning].
 - Wskaźnik wykonywania (kręciołek) jest tylko w edytorze: w osobnej kolumnie o stałej szerokości między numerami
