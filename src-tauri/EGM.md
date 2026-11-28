@@ -24,6 +24,8 @@ oraz skrypt budowania. Kod backendu jest w [./src/EGM.md](./src/EGM.md).
   z `windows-native` [Cargo.toml:dependencies].
 - Profil release: `opt-level = "s"`, `lto = false`, `codegen-units = 16`, `incremental = true`, `strip = true` -
   szybka przebudowa kosztem większego pliku [Cargo.toml:profile.release].
+- Profil dev (tauri dev, cargo test): zależności bez informacji do debugowania (`debug = false`), nasz pakiet
+  z pełnymi - mniejszy `target/` i szybsze linkowanie [Cargo.toml:profile.dev.package."*"].
 
 ## Side Effects
 

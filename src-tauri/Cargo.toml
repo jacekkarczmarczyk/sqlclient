@@ -27,6 +27,11 @@ regex = "1"
 uuid = { version = "1", features = ["v4"] }
 futures-util = "0.3"
 
+# Build debug (tauri dev, cargo test): zależności bez informacji do debugowania - dużo mniejszy target/ i szybsze
+# linkowanie; nasz pakiet zostaje z pełnym debugowaniem.
+[profile.dev.package."*"]
+debug = false
+
 # Szybka przebudowa kosztem rozmiaru: zmiana jednego pliku .rs - ok. 11 s zamiast 118 s, plik ok. 11,6 MB zamiast 9,2 MB.
 [profile.release]
 opt-level = "s"
