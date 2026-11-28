@@ -37,7 +37,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   `showErrorMarks`, `showRunning`, `replaceStatementErrors`, `format` [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`,
-  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `svgIcon`, `icons` [dom.ts].
+  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `setDialogFocusTarget`, `svgIcon`, `icons` [dom.ts].
 
 ## Invariants
 
@@ -74,6 +74,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Uruchomienie usuwa tylko wyniki skalarne uruchamianych zapytań; wyniki pod pozostałymi zostają, przesuwają się
   przy edycji i znikają razem z usuniętym zapytaniem; EXPLAIN ich nie zmienia [main.ts:runStatements;
   editor.ts:inlineResultsField].
+- Po zamknięciu ostatniego okna dialogowego fokus wraca do edytora aktywnej zakładki; ramka fokusu przycisków tylko
+  przy nawigacji klawiaturą (`:focus-visible`) [dom.ts:openDialog; main.ts:start; styles.css:.btn].
 - Interfejs (zakładki, przyciski, paski, nagłówki, menu) nie daje się zaznaczać jak tekst; zaznaczać można edytor,
   komórki wyników, pola formularzy, `pre`/`code`, SQL w historii i komunikaty błędów [styles.css:body].
 - Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].

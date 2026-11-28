@@ -182,12 +182,25 @@ function openMenuAt(x: number, y: number, items: (ContextMenuItem | null)[]): vo
   });
 }
 
-/** Okno dialogowe; zwraca funkcję zamykającą. */
+let restoreFocus: () => void = () => {};
+
+/** Gdzie wraca fokus po zamknięciu ostatniego okna dialogowego (np. do edytora). */
+export function setDialogFocusTarget(focus: () => void): void {
+  restoreFocus = focus;
+}
+
+/**
+ * Okno dialogowe; zwraca funkcję zamykającą. Po zamknięciu ostatniego okna fokus wraca do celu z
+ * `setDialogFocusTarget` - nie zostaje na przycisku, który okno otworzył.
+ */
 export function openDialog(title: Child, body: HTMLElement, footer: HTMLElement | null, options: { wide?: boolean; onClose?: () => void } = {}): () => void {
   const close = (): void => {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
     options.onClose?.();
+    if (!document.querySelector('.overlay')) {
+      restoreFocus();
+    }
   };
   const onKey = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {

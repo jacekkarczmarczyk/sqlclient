@@ -1,7 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, Settings } from './api';
 import { maybeAskInstall, openClearHistoryDialog, openConnectionsDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
-import { append, askText, clear, h, icons, openContextMenu, openMenuBelow, toast, writeClipboard } from './dom';
+import { append, askText, clear, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
 import { splitStatements, Statement, statementAt } from './splitter';
@@ -565,6 +565,7 @@ async function start(): Promise<void> {
   document.getElementById('app')!.append(topbar, editorTabsBar, toolbar,
     h('div', { class: 'workspace' }, editorHost, splitter, h('div', { class: 'results' }, resultTabsBar, resultPanel)));
   setupSplitter();
+  setDialogFocusTarget(() => currentTab()?.editor.view.focus());
   try {
     connections = await api.listConnections();
   } catch (error) {
