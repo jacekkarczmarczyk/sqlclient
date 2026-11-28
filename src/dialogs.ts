@@ -229,7 +229,7 @@ export async function openColumnMaskingDialog(tab: ResultTab, onRulesSaved: () =
   const footer = h('div', { class: 'foot' },
     message,
     h('span', { class: 'spacer' }),
-    h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+    h('button', { class: 'btn icon-btn', onclick: () => close() }, icons.close(), 'Cancel'),
     h('button', { class: 'btn', onclick: () => void applyToTab() }, 'Apply to this tab'),
     h('button', { class: 'btn primary', onclick: () => void saveAsRules() }, 'Save as rules'));
   close = openDialog('Masking of result columns', body, footer);
@@ -252,7 +252,7 @@ export async function openDefaultRulesDialog(existing: MaskRule[], onAdd: (rules
     defaults.length > 0 ? list : null);
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },
-    h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+    h('button', { class: 'btn icon-btn', onclick: () => close() }, icons.close(), 'Cancel'),
     h('button', { class: 'btn primary', disabled: defaults.length === 0, onclick: () => { onAdd(defaults.filter((_, index) => picked.has(index))); close(); } }, 'Add'));
   close = openDialog('Add default rules', body, footer);
 }
@@ -269,7 +269,7 @@ export async function openCreateTableDialog(connectionId: string, table: string)
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },
     h('button', { class: 'btn icon-btn', style: 'margin-right:auto', onclick: () => void writeClipboard(text).then(() => toast('Copied')) }, icons.copy(), 'Copy'),
-    h('button', { class: 'btn', onclick: () => close() }, 'Close'));
+    h('button', { class: 'btn icon-btn', onclick: () => close() }, icons.close(), 'Close'));
   const host = h('div', { class: 'create-table' });
   const viewer = createSqlViewer(host, text);
   close = openDialog(`CREATE TABLE ${table}`, h('div', { class: 'body' }, host), footer, { wide: true, onClose: () => viewer.destroy() });
@@ -298,7 +298,7 @@ export function confirmTruncate(connection: ConnectionView, table: string, estim
         ' on ', h('span', { class: 'chip', style: `background:${connection.color}` }, connection.name), '. This cannot be undone.'),
       h('div', { class: 'kbd' }, 'Type the table name to confirm:'),
       input);
-    const footer = h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), button);
+    const footer = h('div', { class: 'foot' }, h('button', { class: 'btn icon-btn', onclick: () => close() }, icons.close(), 'Cancel'), button);
     close = openDialog('Truncate table', body, footer, { onClose: () => resolve(confirmed) });
     input.focus();
   });
@@ -346,7 +346,7 @@ export async function openMaskedCopyDialog(tab: ResultTab, toggleColumnRule: (in
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },
     h('span', { class: 'kbd', style: 'margin-right:auto' }, 'Only columns covered by masking rules are masked. ⚠ marks columns whose values look like e-mail, IP, PESEL or NIP but have no rule.'),
-    h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+    h('button', { class: 'btn icon-btn', onclick: () => close() }, icons.close(), 'Cancel'),
     h('button', { class: 'btn primary', onclick: async () => {
       await writeClipboard(await api.copyText(tab.resultId!, format, tab.rowsForCopy(scope), true, tab.maskOverrides));
       toast('Copied with masking');
@@ -387,7 +387,7 @@ export async function openRulesDialog(onSaved: () => void): Promise<void> {
       h('button', { class: 'btn', onclick: () => void openDefaultRulesDialog(rules, (added) => { rules.push(...added.map((rule) => ({ ...rule }))); render(); }) }, 'Add default rules…')));
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },
-    h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+    h('button', { class: 'btn icon-btn', onclick: () => close() }, icons.close(), 'Cancel'),
     h('button', { class: 'btn primary', onclick: async () => {
       settings = { ...settings, maskRules: rules.filter((rule) => rule.column.trim() !== '').map((rule) => ({ ...rule, table: rule.table.trim(), column: rule.column.trim(), whenColumn: rule.whenColumn.trim(), whenValue: rule.whenValue.trim() })) };
       await api.saveSettings(settings);
@@ -445,7 +445,7 @@ export function openClearHistoryDialog(onCleared: () => Promise<void>): void {
   const footer = h('div', { class: 'foot' },
     message,
     h('span', { class: 'spacer' }),
-    h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+    h('button', { class: 'btn icon-btn', onclick: () => close() }, icons.close(), 'Cancel'),
     h('button', { class: 'btn danger', onclick: async () => {
       if (!user && !claude) {
         message.textContent = 'Select what to clear.';

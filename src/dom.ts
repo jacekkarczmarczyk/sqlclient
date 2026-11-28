@@ -86,7 +86,7 @@ export function askConfirm(title: string, text: string, confirmLabel: string): P
       close();
     };
     const close = openDialog(title, h('div', { class: 'body' }, text), h('div', { class: 'foot' },
-      h('button', { class: 'btn', onclick: () => answer(false) }, 'Cancel'),
+      h('button', { class: 'btn icon-btn', onclick: () => answer(false) }, icons.close(), 'Cancel'),
       h('button', { class: 'btn danger', onclick: () => answer(true) }, confirmLabel)), { onClose: () => { if (!answered) resolve(false); } });
   });
 }
@@ -103,7 +103,7 @@ export function askText(title: string, label: string, initial = ''): Promise<str
     };
     input.addEventListener('keydown', (event) => { if (event.key === 'Enter') answer(input.value.trim() || null); });
     const close = openDialog(title, h('div', { class: 'body' }, h('div', {}, label), input), h('div', { class: 'foot' },
-      h('button', { class: 'btn', onclick: () => answer(null) }, 'Cancel'),
+      h('button', { class: 'btn icon-btn', onclick: () => answer(null) }, icons.close(), 'Cancel'),
       h('button', { class: 'btn primary', onclick: () => answer(input.value.trim() || null) }, 'OK')), { onClose: () => { if (!answered) resolve(null); } });
     input.focus();
     input.select();
@@ -133,6 +133,7 @@ const SVG_START = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" s
 export const icons = {
   copy: () => svgIcon(`${SVG_START}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>`),
   table: () => svgIcon(`${SVG_START}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 10v10"/></svg>`),
+  close: () => svgIcon(`${SVG_START}<path d="M6 6l12 12M18 6L6 18"/></svg>`),
   refresh: () => svgIcon(`${SVG_START}<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`),
   checkbox: (checked: boolean) => svgIcon(checked
     ? `${SVG_START}<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 12l3.5 3.5L17 9"/></svg>`
