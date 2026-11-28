@@ -95,7 +95,9 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   i selectów) [styles.css:body]; w JSON-ie planu i treści błędu wyniku Ctrl+A zaznacza tylko ten blok
   [dom.ts:selectableBlock].
 - Liczby całkowite z separatorami tysięcy, ułamkowe bez zaokrąglania [dom.ts:formatNumber].
-- Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort].
+- Sortowanie kolumny: brak → rosnąco → malejąco → brak; Ctrl/Shift - kilka kolumn [results.ts:toggleSort]; znacznik
+  w nagłówku - dwa trójkąty (przygaszone bez sortowania, jaśniejszy wskazuje kierunek) i numer kolejności przy kilku
+  kolumnach [results.ts:sortIcon].
 - Zamknięcie wszystkich zakładek zostawia nową pustą zakładkę - program działa dalej [main.ts:closeEditorTabs].
 - Nazwy zakładek (także z `put-in-editor`) skracane do 60 znaków [main.ts:renameEditorTab].
 - Kliknięcie znacznika maskowania w nagłówku zastępuje bezwarunkową regułę tej tabeli i kolumny: `mask` dla kolumny

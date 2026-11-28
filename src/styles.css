@@ -132,7 +132,11 @@ table.grid { border-collapse: collapse; font: 12.5px var(--mono); }
 .grid th, .grid td { border-right: 1px solid var(--border); border-bottom: 1px solid #333538; padding: 3px 8px; white-space: nowrap; text-align: left; max-width: 480px; overflow: hidden; text-overflow: ellipsis; }
 .grid th { background: var(--panel); position: sticky; top: 0; z-index: 1; font-family: "Segoe UI", system-ui, sans-serif; font-weight: 600; cursor: pointer; user-select: none; }
 .grid th .type { color: var(--muted); font-weight: 400; font-size: 11px; margin-left: 4px; }
-.grid th .sort { color: var(--accent); margin-left: 4px; }
+.grid th .svg-icon { margin-left: 6px; vertical-align: -1px; }
+/* Trójkąt nieaktywny (także w posortowanej kolumnie) wygląda jak bez sortowania; najechanie niczego nie zmienia. */
+.sort-icon path { fill: var(--muted); opacity: .35; }
+.sort-icon.asc .up, .sort-icon.desc .down { fill: #9cc2ff; opacity: 1; }
+.grid th .sort-order { color: var(--accent); font-size: 10px; margin-left: 2px; }
 .grid th .mask { margin-left: 6px; font-size: 11px; padding: 0 5px; border-radius: 3px; background: #4a3b12; color: var(--mask); cursor: pointer; }
 .grid th .mask.conditional { background: #3b3312; }
 .grid th .mask.shown { background: transparent; color: var(--muted); border: 1px dashed var(--border); }

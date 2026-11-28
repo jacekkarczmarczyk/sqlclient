@@ -1,5 +1,5 @@
 import { api, ColumnMaskState, errorText, Page, QueryOutcome, QueryStatus, SortKey } from './api';
-import { clear, formatDuration, formatNumber, h, selectableBlock } from './dom';
+import { clear, formatDuration, formatNumber, h, selectableBlock, svgIcon } from './dom';
 import { parsePlan, Plan } from './plan';
 import { renderJson, renderPlan } from './planView';
 
@@ -12,6 +12,12 @@ export interface ResultHost {
   changed(tab: ResultTab): void;
   /** Przyciski działań na zakończonym wyniku (ponowne wykonanie, kopiowanie) - na końcu linii statusu wyniku. */
   resultActions(tab: ResultTab): HTMLElement[];
+}
+
+/** Znacznik sortowania kolumny: dwa trójkąty jeden nad drugim, jaśniejszy wskazuje kierunek; bez sortowania oba przygaszone. */
+function sortIcon(key: SortKey | null): HTMLElement {
+  const state = key === null ? 'none' : key.descending ? 'desc' : 'asc';
+  return svgIcon(`<svg class="sort-icon ${state}" width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path class="up" d="M4 0.5 7.5 5H0.5z"/><path class="down" d="M4 11.5 0.5 7h7z"/></svg>`);
 }
 
 /** Jedno wykonane zapytanie: stan, postęp i wynik ze stronicowaniem, sortowaniem i zaznaczaniem wierszy. */
@@ -328,7 +334,7 @@ export class ResultTab {
       header.append(h('th', {
         title: column.table ? `${column.table}.${column.name}` : column.name,
         onclick: (event: MouseEvent) => void this.toggleSort(index, event.ctrlKey || event.shiftKey),
-      }, column.name, h('span', { class: 'type' }, column.typeName), sortKey ? h('span', { class: 'sort' }, `${sortKey.descending ? '↓' : '↑'}${this.sort.length > 1 ? sortIndex + 1 : ''}`) : null, badge));
+      }, column.name, h('span', { class: 'type' }, column.typeName), sortIcon(sortKey), sortKey && this.sort.length > 1 ? h('span', { class: 'sort-order' }, String(sortIndex + 1)) : null, badge));
     });
     const body = h('tbody');
     page.rows.forEach((row, position) => {
