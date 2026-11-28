@@ -61,7 +61,9 @@ textarea { font-family: var(--mono); font-size: 12px; resize: vertical; }
 .results { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .results .empty { padding: 16px; color: var(--muted); }
 
-.status { display: flex; gap: 14px; padding: 6px 12px; color: var(--muted); border-bottom: 1px solid var(--border); flex-wrap: wrap; align-items: center; }
+.status { display: flex; gap: 14px; height: 38px; flex-shrink: 0; padding: 0 12px; color: var(--muted); border-bottom: 1px solid var(--border); flex-wrap: nowrap; white-space: nowrap; overflow: hidden; align-items: center; }
+.stale { display: flex; flex-direction: column; flex: 1; min-height: 0; opacity: .4; pointer-events: none; }
+.result-error { padding: 10px 12px; color: #ffb3b3; white-space: pre-wrap; font: 12px var(--mono); overflow: auto; user-select: text; }
 .status b { color: var(--text); font-weight: 600; }
 .status .error { color: #ffb3b3; white-space: pre-wrap; }
 .progress { width: 140px; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }

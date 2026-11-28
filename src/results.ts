@@ -1,4 +1,4 @@
-import { api, ColumnMaskState, errorText, Page, QueryStatus, SortKey } from './api';
+import { api, ColumnMaskState, errorText, Page, QueryOutcome, QueryStatus, SortKey } from './api';
 import { clear, formatDuration, formatNumber, h } from './dom';
 
 export type TabState = 'waiting' | 'running' | 'done' | 'error' | 'cancelled' | 'skipped';
@@ -23,6 +23,8 @@ export class ResultTab {
   selected = new Set<number>();
   columnStates: ColumnMaskState[] = [];
   private lastClicked: number | null = null;
+  /** Kolumny poprzedniego wyniku pokazywanego (wyciszonego) w trakcie ponownego wykonania; `null` poza nim. */
+  private stale: QueryOutcome | null = null;
   /** Pola czasu i liczby wierszy w linii statusu wykonywanego zapytania (z ostatniego renderu). */
   private runningElapsed: HTMLElement | null = null;
   private runningRows: HTMLElement | null = null;
@@ -56,12 +58,18 @@ export class ResultTab {
     };
   }
 
-  /** Wykonuje zapytanie i czeka na koniec; zwraca, czy się udało. Ponowne wykonanie zwalnia poprzedni wynik. */
+  /**
+   * Wykonuje zapytanie i czeka na koniec; zwraca, czy się udało. Przy ponownym wykonaniu poprzednia tabela zostaje
+   * widoczna, wyciszona i zablokowana (`stale`), a jej wynik jest zwalniany dopiero po końcu nowego wykonania.
+   */
   async run(): Promise<boolean> {
-    this.release();
+    const previousResultId = this.resultId;
+    this.stale = this.page && this.status?.outcome ? this.status.outcome : null;
+    if (!this.stale) {
+      this.page = null;
+    }
     this.status = null;
     this.error = null;
-    this.page = null;
     this.pageIndex = 0;
     this.selected = new Set();
     this.lastClicked = null;
@@ -79,13 +87,29 @@ export class ResultTab {
       }
       this.state = this.status.state;
       this.error = this.status.error;
-      if (this.resultId) {
-        await this.loadPage();
-        this.columnStates = await api.columnStates(this.resultId);
+      const outcome = this.status.outcome;
+      if (outcome?.resultId) {
+        // Sortowanie zostaje z poprzedniego wykonania, o ile nowy wynik ma te kolumny.
+        if (this.sort.some((key) => key.column >= outcome.columns.length)) {
+          this.sort = [];
+        }
+        this.columnStates = await api.columnStates(outcome.resultId);
+        const page = await api.getPage(outcome.resultId, 0, this.host.pageSize(), this.sort);
+        // Nowa strona i koniec wyciszenia razem - render nie miesza kolumn starego wyniku z wierszami nowego.
+        this.page = page;
+        this.pageIndex = page.page;
+        this.stale = null;
       }
     } catch (error) {
       this.state = 'error';
       this.error = errorText(error);
+    }
+    if (!this.resultId) {
+      this.page = null;
+    }
+    this.stale = null;
+    if (previousResultId) {
+      void api.releaseResult(previousResultId);
     }
     this.host.changed(this);
     return this.state === 'done';
@@ -176,8 +200,12 @@ export class ResultTab {
   render(container: HTMLElement): void {
     clear(container);
     container.append(this.renderStatus());
-    if (this.page && this.status?.outcome) {
-      container.append(this.renderGrid(), this.renderPager());
+    const outcome = this.stale ?? this.status?.outcome;
+    if (this.page && outcome) {
+      const table = [this.renderGrid(outcome), this.renderPager()];
+      container.append(...(this.stale ? [h('div', { class: 'stale', title: 'Running the query again…' }, ...table)] : table));
+    } else if ((this.state === 'error' || this.state === 'cancelled') && this.error) {
+      container.append(h('div', { class: 'result-error' }, this.error));
     }
   }
 
@@ -220,7 +248,8 @@ export class ResultTab {
         line.append(h('span', {}, 'affected rows: ', h('b', {}, formatNumber(outcome.affectedRows))));
       }
     } else {
-      line.append(h('span', { class: 'icon-err' }, this.state === 'cancelled' ? '■ Cancelled' : '✖ Error'), h('span', { class: 'error' }, this.error ?? ''));
+      // Treść błędu jest pod linią statusu (render), żeby linia miała stałą wysokość.
+      line.append(h('span', { class: 'icon-err' }, this.state === 'cancelled' ? '■ Cancelled' : '✖ Error'));
     }
     if (this.state === 'done' || this.state === 'error' || this.state === 'cancelled') {
       line.append(h('span', { class: 'spacer' }), ...this.host.resultActions(this));
@@ -228,8 +257,7 @@ export class ResultTab {
     return line;
   }
 
-  private renderGrid(): HTMLElement {
-    const outcome = this.status!.outcome!;
+  private renderGrid(outcome: QueryOutcome): HTMLElement {
     const page = this.page!;
     const header = h('tr', {}, h('th', {}, ''));
     outcome.columns.forEach((column, index) => {

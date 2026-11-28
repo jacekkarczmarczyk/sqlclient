@@ -88,8 +88,12 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Kliknięcie znacznika maskowania w nagłówku zastępuje bezwarunkową regułę tej tabeli i kolumny: `mask` dla kolumny
   jawnej, `show` dla maskowanej [main.ts:toggleColumnRule].
 - Zakończony wynik (także z błędem albo anulowany) ma na końcu linii statusu „Run again”: to samo zapytanie na tym
-  samym połączeniu, nowy wynik w tej samej zakładce (poprzedni zwolniony); wyniku skalarnego i ikonek w edytorze nie
-  zmienia [main.ts:rerunResult; results.ts:ResultTab.run].
+  samym połączeniu, nowy wynik w tej samej zakładce; w trakcie poprzednia tabela jest widoczna, wyciszona
+  i zablokowana, a jej wynik zwalniany dopiero po końcu wykonania (przy błędzie albo anulowaniu tabela znika);
+  sortowanie zostaje, jeśli nowy wynik ma te kolumny; wyniku skalarnego i ikonek w edytorze nie zmienia
+  [main.ts:rerunResult; results.ts:ResultTab.run, render].
+- Linia statusu wyniku ma stałą wysokość (bez zawijania); treść błędu jest pod nią, w miejscu tabeli
+  [results.ts:renderStatus, render; styles.css:.status, .result-error].
 - Menu „Copy” jest w linii statusu wyniku z wierszami (nie w pasku z Run) i kopiuje właśnie ten, pokazany wynik
   [results.ts:renderStatus; main.ts:host.resultActions, openCopyMenu].
 - Wszystkie menu (zakładek, History, Copy) to jedna funkcja: w miejscu kliknięcia albo pod przyciskiem; pozycja ma
