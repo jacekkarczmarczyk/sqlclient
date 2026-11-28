@@ -385,7 +385,6 @@ function openSchemaTableMenu(event: MouseEvent, table: { name: string; estimated
   const run = (sql: string, label: string): Promise<void> => runInNewResultTab(sql, label).then(() => schemaPanel.refresh());
   const maintenance = (command: string): ContextMenuItem => ({
     label: `${command} TABLE`,
-    detail: `${command} TABLE ${name}`,
     shortcut: connection.readOnly ? 'read-only' : undefined,
     disabled: unavailable,
     action: () => void run(`${command} TABLE ${name}`, `${command} ${table.name}`),
