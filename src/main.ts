@@ -466,7 +466,10 @@ function openCopyMenu(anchor: HTMLElement): void {
 }
 
 // Kopiowanie dotyczy zawsze wyniku pokazanego w panelu (aktywnego), więc wystarcza jeden przycisk przenoszony do niego.
-const copyButton: HTMLButtonElement = h('button', { class: 'btn icon-btn', onclick: (): void => openCopyMenu(copyButton) }, icons.copy(), 'Copy ▾');
+// Klik kopiuje Markdown z maskowaniem (jak Ctrl+Shift+C), strzałka otwiera menu z pozostałymi formatami.
+const copyButton: HTMLElement = h('span', { class: 'split-btn' },
+  h('button', { class: 'btn icon-btn', title: 'Copy masked - Markdown (Ctrl+Shift+C)', onclick: () => void copyResult('markdown', 'selected', true) }, icons.copy(), '🔒 Copy'),
+  h('button', { class: 'btn', title: 'Copy options', onclick: (event: Event) => openCopyMenu(event.currentTarget as HTMLElement) }, '▾'));
 
 /** Menu strzałki przy Run: wybór połączenia zmienia połączenie zakładki (baner i chipy razem z nim) i uruchamia zapytanie. */
 /** Kolor połączenia jak w oknie Connections; z białą ramką dla bieżącego. */
