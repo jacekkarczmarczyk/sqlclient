@@ -146,8 +146,9 @@ export interface TableDescription {
   table: string;
   columns: { name: string; type: string; nullable: boolean; key: string; extra: string }[];
   indexes: { name: string; unique: boolean; columns: string }[];
-  foreignKeys: { name: string; column: string; references: string }[];
-  referencedBy: { name: string; column: string; from: string }[];
+  /** `onUpdate` / `onDelete` - reguły klucza obcego (CASCADE, RESTRICT, SET NULL, NO ACTION…). */
+  foreignKeys: { name: string; column: string; references: string; onUpdate: string; onDelete: string }[];
+  referencedBy: { name: string; column: string; from: string; onUpdate: string; onDelete: string }[];
 }
 
 export const api = {

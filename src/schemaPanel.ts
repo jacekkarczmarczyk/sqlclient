@@ -232,10 +232,10 @@ export function createSchemaPanel(
       section(table, 'Indexes', description.indexes.map((index) => h('div', { class: 'schema-row' },
         h('span', { class: 'schema-name' }, index.name, index.unique ? h('span', { class: 'schema-badge uq' }, 'UQ') : null),
         h('span', { class: 'schema-type' }, index.columns)))),
-      section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row schema-link', title: `${key.name}\n\nClick to go to ${tableOf(key.references)}`, onclick: () => reveal(tableOf(key.references)) },
+      section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row schema-link', title: `${key.name}\nON UPDATE ${key.onUpdate}\nON DELETE ${key.onDelete}\n\nClick to go to ${tableOf(key.references)}`, onclick: () => reveal(tableOf(key.references)) },
         h('span', { class: 'schema-name' }, key.column),
         h('span', { class: 'schema-type' }, `→ ${key.references}`)))),
-      section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row schema-link', title: `${reference.name}\n\nClick to go to ${tableOf(reference.from)}`, onclick: () => reveal(tableOf(reference.from)) },
+      section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row schema-link', title: `${reference.name}\nON UPDATE ${reference.onUpdate}\nON DELETE ${reference.onDelete}\n\nClick to go to ${tableOf(reference.from)}`, onclick: () => reveal(tableOf(reference.from)) },
         h('span', { class: 'schema-name' }, reference.from),
         h('span', { class: 'schema-type' }, `→ ${reference.column}`)))));
   };
