@@ -1,5 +1,5 @@
 import { api, Connection, ConnectionView, CopyFormat, errorText, HistoryEntry, MaskMode, MaskRule, Settings } from './api';
-import { askConfirm, askText, clear, formatDuration, h, openDialog, toast, writeClipboard } from './dom';
+import { askConfirm, askText, clear, formatDuration, h, icons, openDialog, toast, writeClipboard } from './dom';
 import { createSqlViewer } from './editor';
 import { ResultTab } from './results';
 
@@ -268,8 +268,8 @@ export async function openCreateTableDialog(connectionId: string, table: string)
   }
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },
-    h('button', { class: 'btn', onclick: () => close() }, 'Close'),
-    h('button', { class: 'btn primary', onclick: () => void writeClipboard(text).then(() => toast('Copied')) }, 'Copy'));
+    h('button', { class: 'btn icon-btn', style: 'margin-right:auto', onclick: () => void writeClipboard(text).then(() => toast('Copied')) }, icons.copy(), 'Copy'),
+    h('button', { class: 'btn', onclick: () => close() }, 'Close'));
   const host = h('div', { class: 'create-table' });
   const viewer = createSqlViewer(host, text);
   close = openDialog(`CREATE TABLE ${table}`, h('div', { class: 'body' }, host), footer, { wide: true, onClose: () => viewer.destroy() });
