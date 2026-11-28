@@ -45,7 +45,6 @@ function writeStorage(key: string, value: string): void {
 }
 
 const topbar = h('div', { class: 'topbar' });
-const banner = h('div', { class: 'banner' });
 const editorTabsBar = h('div', { class: 'tabs' });
 const toolbar = h('div', { class: 'toolbar' });
 const editorHost = h('div', { class: 'editor-host' });
@@ -257,7 +256,8 @@ function renderTopbar(): void {
   append(topbar,
     h('span', { class: 'app' }, 'SQL Client'),
     connections.length > 0 ? select : h('button', { class: 'btn primary', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Add connection'),
-    connection ? h('span', { class: 'conn', style: `background:${connection.color}` }, h('span', { class: 'dot' }), connection.name) : null,
+    connection?.readOnly ? h('span', { class: 'chip', style: `background:${connection.color}`, title: 'READ ONLY session; only SELECT, SHOW, DESCRIBE and EXPLAIN' }, 'read-only') : null,
+    connection ? h('span', { class: 'chip', title: 'Query time limit' }, `limit ${connection.timeoutSeconds} s`) : null,
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Connections'),
     h('button', { class: 'btn', onclick: () => void openRulesDialog(refreshAllColumnStates) }, '🔒 Masking rules'),
@@ -266,13 +266,6 @@ function renderTopbar(): void {
       h('button', { class: 'btn', title: 'History options', onclick: (event: Event) => void openHistoryMenu(event.currentTarget as HTMLElement) }, '▾')),
     h('button', { class: 'btn', onclick: () => void openMcpDialog() }, 'MCP'),
   );
-  if (connection?.readOnly) {
-    banner.style.display = '';
-    banner.style.background = connection.color;
-    banner.textContent = `⚠ ${connection.name.toUpperCase()} - read-only · READ ONLY session · query time limit ${connection.timeoutSeconds} s`;
-  } else {
-    banner.style.display = 'none';
-  }
 }
 
 function renderEditorTabs(): void {
@@ -528,7 +521,7 @@ function setupSplitter(): void {
 }
 
 async function start(): Promise<void> {
-  document.getElementById('app')!.append(topbar, banner, editorTabsBar, toolbar,
+  document.getElementById('app')!.append(topbar, editorTabsBar, toolbar,
     h('div', { class: 'workspace' }, editorHost, splitter, h('div', { class: 'results' }, resultTabsBar, resultPanel)));
   setupSplitter();
   try {
