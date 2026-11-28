@@ -21,7 +21,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   EXPLAIN, Ctrl+Shift+F - formatuj [editor.ts:createEditor];
   Ctrl+Shift+C - kopiuj zamaskowany Markdown aktywnego wyniku; Ctrl+Shift+F także poza edytorem [main.ts:start].
 - Menu zakładki (prawy przycisk): Rename…, Close, Close Others, Close Tabs to the Left/Right, Close All; dwuklik -
-  zmiana nazwy [main.ts:openTabMenu].
+  zmiana nazwy [main.ts:openTabMenu]; to samo menu i dwuklik mają zakładki wyników, z zamykaniem zablokowanym
+  w trakcie wykonywania [main.ts:openTabsMenu, closeResultTabs, renameResultTab].
 - Okna: `openConnectionsDialog`, `openMaskedCopyDialog`, `openRulesDialog`, `openHistoryDialog`, `openMcpDialog`,
   `maybeAskInstall` [dialogs.ts].
 - `ResultTab` - jedno wykonane zapytanie: `run`, `cancel`, `loadPage`, `refreshColumnStates`, `release`,

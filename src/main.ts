@@ -138,18 +138,49 @@ async function renameEditorTab(index: number): Promise<void> {
   }
 }
 
-function openTabMenu(event: MouseEvent, index: number): void {
-  const all = tabs.map((_, position) => position);
+/** Menu zakładki (edytora albo wyniku): zmiana nazwy i zamykanie; `closeDisabled` blokuje wszystkie pozycje Close. */
+function openTabsMenu(event: MouseEvent, index: number, count: number, rename: () => void, close: (indexes: number[]) => void, closeDisabled = false): void {
+  const all = Array.from({ length: count }, (_, position) => position);
   openContextMenu(event, [
-    { label: 'Rename…', action: () => void renameEditorTab(index) },
+    { label: 'Rename…', action: rename },
     null,
-    { label: 'Close', action: () => closeEditorTab(index) },
-    { label: 'Close Others', action: () => closeEditorTabs(all.filter((position) => position !== index)), disabled: tabs.length === 1 },
-    { label: 'Close Tabs to the Left', action: () => closeEditorTabs(all.filter((position) => position < index)), disabled: index === 0 },
-    { label: 'Close Tabs to the Right', action: () => closeEditorTabs(all.filter((position) => position > index)), disabled: index === tabs.length - 1 },
+    { label: 'Close', action: () => close([index]), disabled: closeDisabled },
+    { label: 'Close Others', action: () => close(all.filter((position) => position !== index)), disabled: closeDisabled || count === 1 },
+    { label: 'Close Tabs to the Left', action: () => close(all.filter((position) => position < index)), disabled: closeDisabled || index === 0 },
+    { label: 'Close Tabs to the Right', action: () => close(all.filter((position) => position > index)), disabled: closeDisabled || index === count - 1 },
     null,
-    { label: 'Close All', action: () => closeEditorTabs(all) },
+    { label: 'Close All', action: () => close(all), disabled: closeDisabled },
   ]);
+}
+
+function openTabMenu(event: MouseEvent, index: number): void {
+  openTabsMenu(event, index, tabs.length, () => void renameEditorTab(index), closeEditorTabs);
+}
+
+/** Zamyka zakładki wyników bieżącej zakładki edytora i zwalnia ich wyniki; aktywna zostaje, jeśli nie jest zamykana. */
+function closeResultTabs(indexes: number[]): void {
+  const tab = currentTab();
+  const closing = new Set(indexes);
+  const active = tab.results[tab.activeResult];
+  tab.results = tab.results.filter((result, index) => {
+    if (closing.has(index)) {
+      result.release();
+      return false;
+    }
+    return true;
+  });
+  const activeIndex = tab.results.indexOf(active);
+  tab.activeResult = activeIndex >= 0 ? activeIndex : Math.max(0, Math.min(Math.min(...indexes), tab.results.length - 1));
+  renderResults();
+}
+
+async function renameResultTab(index: number): Promise<void> {
+  const result = currentTab().results[index];
+  const label = await askText('Rename result tab', 'Tab name:', result.label);
+  if (label) {
+    result.label = label.slice(0, 60);
+    renderResultTabs();
+  }
 }
 
 function formatCurrent(): void {
@@ -306,8 +337,10 @@ function renderResultTabs(): void {
   tab.results.forEach((result, index) => {
     resultTabsBar.append(h('span', {
       class: index === tab.activeResult ? 'tab active' : 'tab',
-      title: result.sql,
+      title: `${result.sql}\n\nDouble-click to rename · right-click for more`,
       onclick: () => { tab.activeResult = index; renderResults(); },
+      ondblclick: () => void renameResultTab(index),
+      oncontextmenu: (event: MouseEvent) => openTabsMenu(event, index, tab.results.length, () => void renameResultTab(index), closeResultTabs, tab.running),
     }, result.tabIcon(), result.label));
   });
 }

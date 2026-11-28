@@ -26,7 +26,7 @@ export class ResultTab {
    * @param position Koniec zapytania w tekście edytora - tam trafia wynik skalarny; `null` - bez wyniku w edytorze.
    */
   constructor(
-    readonly label: string,
+    public label: string,
     readonly sql: string,
     readonly connectionId: string,
     readonly position: number | null,
