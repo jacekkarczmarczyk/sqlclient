@@ -397,7 +397,7 @@ async function openSchemaColumnMenu(event: MouseEvent, table: string, column: st
       .catch((error: unknown) => toast(errorText(error)));
     return existing
       ? { icon: icons.unlock(), label: h('span', {}, 'Remove rule ', name(), ` (${existing.action})`), action: () => void save(settings.maskRules.filter((rule) => !matches(rule)), `Rule ${label} removed`) }
-      : { icon: icons.lock(), label: h('span', {}, 'Mask ', name()), action: () => void save([{ table: ruleTable, column, whenColumn: '', whenValue: '', action: 'mask' }, ...settings.maskRules], `Rule ${label} added`) };
+      : { icon: icons.lock(), label: h('span', {}, 'Mask ', name()), action: () => void save([{ table: ruleTable, column, whenColumn: '', whenValue: '', action: 'mask', skipNumbersAndDates: false }, ...settings.maskRules], `Rule ${label} added`) };
   };
   const status: Record<ColumnMaskState['state'], string> = { masked: 'Masked', conditional: 'Masked conditionally', shown: 'Not masked', candidate: 'Not masked' };
   const info: ContextMenuItem | null = maskState
@@ -819,7 +819,7 @@ async function toggleColumnRule(table: string, column: string, state: ColumnMask
     rule.whenColumn === '' && rule.table.toLowerCase() === table.toLowerCase() && rule.column.toLowerCase() === column.toLowerCase();
   const rules = settings.maskRules.filter((rule) => !sameColumn(rule));
   // Kolumna jawna (bez reguły, regułą albo kandydat) dostaje regułę `mask`, maskowana - `show`.
-  rules.push({ table, column, whenColumn: '', whenValue: '', action: state.state === 'shown' || state.state === 'candidate' ? 'mask' : 'show' });
+  rules.push({ table, column, whenColumn: '', whenValue: '', action: state.state === 'shown' || state.state === 'candidate' ? 'mask' : 'show', skipNumbersAndDates: false });
   await api.saveSettings({ ...settings, maskRules: rules });
   await refreshAllColumnStates();
 }

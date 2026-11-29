@@ -153,13 +153,13 @@ export function createSchemaPanel(
   const maskStates = new Map<string, SchemaColumnMask>();
   const maskPending = new Set<string>();
   const maskKey = (table: string, column: string): string => `${table.toLowerCase()}\n${column.toLowerCase()}`;
-  const ensureMaskStates = (table: string, columns: { name: string }[]): void => {
+  const ensureMaskStates = (table: string, columns: { name: string; type: string }[]): void => {
     const missing = columns.filter((column) => !maskStates.has(maskKey(table, column.name)) && !maskPending.has(maskKey(table, column.name)));
     if (missing.length === 0) {
       return;
     }
     missing.forEach((column) => maskPending.add(maskKey(table, column.name)));
-    api.ruleMaskStates(missing.map((column) => ({ table, name: column.name })))
+    api.ruleMaskStates(missing.map((column) => ({ table, name: column.name, type: column.type })))
       .then((states) => states.forEach((state, index) => maskStates.set(maskKey(table, missing[index].name), state)))
       .catch(() => { /* bez znaczników - panel działa dalej */ })
       .finally(() => {

@@ -196,7 +196,7 @@ export async function openColumnMaskingDialog(tab: ResultTab, onRulesSaved: () =
 
   const ruleFor = (index: number): MaskRule => {
     const column = outcome.columns[index];
-    return { table: column.table, column: column.name, whenColumn: '', whenValue: '', action: wanted[index] ? 'mask' : 'show' };
+    return { table: column.table, column: column.name, whenColumn: '', whenValue: '', action: wanted[index] ? 'mask' : 'show', skipNumbersAndDates: false };
   };
   let close = (): void => {};
   const applyToTab = async (): Promise<void> => {
@@ -246,7 +246,7 @@ export async function openDefaultRulesDialog(existing: MaskRule[], onAdd: (rules
     ...defaults.map((rule, index) => h('label', {},
       h('input', { type: 'checkbox', checked: true, onchange: (event: Event) => { if ((event.target as HTMLInputElement).checked) picked.add(index); else picked.delete(index); } }),
       h('span', { class: 'mono' }, rule.column),
-      h('span', { class: 'kbd' }, `${rule.action} in ${rule.table === '*' || rule.table === '' ? 'any table' : rule.table}`))));
+      h('span', { class: 'kbd' }, `${rule.action} in ${rule.table === '*' || rule.table === '' ? 'any table' : rule.table}${rule.skipNumbersAndDates ? ', skips numbers and dates' : ''}`))));
   const body = h('div', { class: 'body' },
     h('div', { class: 'kbd' }, defaults.length > 0 ? 'Default rules mask columns with typical names of personal data and secrets (* means any text). Checked rules are added to the list; you can change or remove them there.' : 'All default rules are already in the list.'),
     defaults.length > 0 ? list : null);
@@ -385,15 +385,21 @@ export async function openRulesDialog(onSaved: () => void): Promise<void> {
         h('td', {}, h('select', { onchange: (event: Event) => { rule.action = (event.target as HTMLSelectElement).value as MaskRule['action']; } },
           h('option', { value: 'mask', selected: rule.action === 'mask' }, 'mask'),
           h('option', { value: 'show', selected: rule.action === 'show' }, 'show'))),
+        h('td', {}, h('input', {
+          type: 'checkbox',
+          checked: rule.skipNumbersAndDates,
+          title: 'The rule does not apply to number and date columns (e.g. *mail* skips mail_count and mail_sent_on)',
+          onchange: (event: Event) => { rule.skipNumbersAndDates = (event.target as HTMLInputElement).checked; },
+        })),
         h('td', {}, h('button', { class: 'btn link', onclick: () => { rules.splice(index, 1); render(); } }, 'remove'))));
     });
   };
   render();
   const body = h('div', { class: 'body' },
-    h('div', { class: 'kbd' }, 'Only these rules mask data - nothing is masked without a rule. The first matching rule wins; rules with a condition are checked before rules without one. Table is the original table name (also when the query uses aliases); in table and column * means any text (e.g. *mail*). Rules can only be changed here - MCP has no access to them.'),
-    h('table', { class: 'simple' }, h('thead', {}, h('tr', {}, h('th', {}, 'Table'), h('th', {}, 'Column'), h('th', {}, 'When column'), h('th', {}, '= value'), h('th', {}, 'Action'), h('th', {}, ''))), table),
+    h('div', { class: 'kbd' }, 'Only these rules mask data - nothing is masked without a rule. The first matching rule wins; rules with a condition are checked before rules without one. Table is the original table name (also when the query uses aliases); in table and column * means any text (e.g. *mail*). "Skip numbers / dates" - the rule does not apply to number and date columns (text, JSON and binary columns are still covered). Rules can only be changed here - MCP has no access to them.'),
+    h('table', { class: 'simple' }, h('thead', {}, h('tr', {}, h('th', {}, 'Table'), h('th', {}, 'Column'), h('th', {}, 'When column'), h('th', {}, '= value'), h('th', {}, 'Action'), h('th', { title: 'The rule does not apply to number and date columns' }, 'Skip numbers / dates'), h('th', {}, ''))), table),
     h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: () => { rules.push({ table: '', column: '', whenColumn: '', whenValue: '', action: 'mask' }); render(); } }, '+ Add rule'),
+      h('button', { class: 'btn', onclick: () => { rules.push({ table: '', column: '', whenColumn: '', whenValue: '', action: 'mask', skipNumbersAndDates: true }); render(); } }, '+ Add rule'),
       h('button', { class: 'btn', onclick: () => void openDefaultRulesDialog(rules, (added) => { rules.push(...added.map((rule) => ({ ...rule }))); render(); }) }, 'Add default rules…')));
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },

@@ -146,6 +146,9 @@ pub fn column_states(engine: EngineState<'_>, result_id: String, tab_rules: Opti
 pub struct SchemaColumnRef {
     pub table: String,
     pub name: String,
+    /// Typ kolumny ze schematu (np. `int(10) unsigned`) - reguły pomijające liczby i daty go sprawdzają.
+    #[serde(rename = "type", default)]
+    pub column_type: String,
 }
 
 /// Stan maskowania kolumny z samych reguł i wszystkie pasujące reguły (w kolejności sprawdzania).
@@ -160,7 +163,10 @@ pub struct SchemaColumnMask {
 #[tauri::command]
 pub fn rule_mask_states(columns: Vec<SchemaColumnRef>) -> Result<Vec<SchemaColumnMask>, String> {
     let settings = config::load_settings()?;
-    let references: Vec<ColumnRef> = columns.into_iter().map(|column| ColumnRef { name: column.name, table: column.table }).collect();
+    let references: Vec<ColumnRef> = columns
+        .into_iter()
+        .map(|column| ColumnRef { number_or_date: crate::masking::is_number_or_date_type(&column.column_type), name: column.name, table: column.table })
+        .collect();
     let plan = MaskPlan::new(&references, &[], &settings.mask_rules);
     Ok((0..references.len()).map(|column| SchemaColumnMask { state: plan.column_state(column), rules: plan.matching_rules(column) }).collect())
 }

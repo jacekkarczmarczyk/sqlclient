@@ -51,6 +51,10 @@ pub struct MaskRule {
     #[serde(default)]
     pub when_value: String,
     pub action: RuleAction,
+    /// Reguła nie dotyczy kolumn liczbowych ani dat (np. `*mail*` pomija `mail_count` i `mail_sent_on`); brak pola w
+    /// zapisanych ustawieniach - reguła dotyczy kolumn każdego typu.
+    #[serde(default)]
+    pub skip_numbers_and_dates: bool,
 }
 
 impl MaskRule {
@@ -58,9 +62,15 @@ impl MaskRule {
         !self.when_column.is_empty()
     }
 
+    /// Czy reguła pasuje do nazwy tabeli i kolumny (bez sprawdzania typu kolumny).
     fn matches_column(&self, column: &ColumnRef) -> bool {
         let table_matches = self.table.is_empty() || glob_matches(&self.table, &column.table);
         table_matches && glob_matches(&self.column, &column.name)
+    }
+
+    /// Czy reguła pasuje do nazwy, ale nie dotyczy kolumny przez jej typ (liczba albo data).
+    fn skipped_by_type(&self, column: &ColumnRef) -> bool {
+        self.skip_numbers_and_dates && column.number_or_date
     }
 
     fn describe(&self) -> String {
@@ -70,11 +80,24 @@ impl MaskRule {
     }
 }
 
-/// Kolumna wyniku: nazwa (alias) i oryginalna tabela.
+/// Kolumna wyniku: nazwa (alias), oryginalna tabela i czy typ to liczba albo data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColumnRef {
     pub name: String,
     pub table: String,
+    /// Typ liczbowy albo daty/czasu (`is_number_or_date_type`) - reguły z `skip_numbers_and_dates` go pomijają.
+    pub number_or_date: bool,
+}
+
+/// Czy typ kolumny to liczba albo data/czas. Przyjmuje nazwę typu z wyniku (`int`, `timestamp`) i typ kolumny ze
+/// schematu (`int(10) unsigned`, `decimal(10,2)`); tekst, JSON, ENUM, SET, BIT i dane binarne - nie.
+pub fn is_number_or_date_type(sql_type: &str) -> bool {
+    let base = sql_type.trim().split(|character: char| character == '(' || character.is_whitespace()).next().unwrap_or("").to_lowercase();
+    matches!(
+        base.as_str(),
+        "tinyint" | "smallint" | "mediumint" | "int" | "integer" | "bigint" | "decimal" | "numeric" | "float" | "double"
+            | "real" | "year" | "date" | "datetime" | "timestamp" | "time"
+    )
 }
 
 /// Stan maskowania kolumny do pokazania użytkownikowi.
@@ -118,10 +141,21 @@ const DEFAULT_NAMES: [&str; 13] = [
     "username", "login",
 ];
 
+/// Fragmenty i nazwy z reguł domyślnych, pod którymi dane wrażliwe bywają zapisane jako liczba (telefon w `BIGINT`,
+/// IP przez `INET_ATON`) - te reguły dotyczą kolumn każdego typu, pozostałe pomijają liczby i daty.
+const DEFAULT_NUMERIC_SENSITIVE: [&str; 6] = ["*phone*", "*telefon*", "*pesel*", "*iban*", "nip", "ip"];
+
 /// Reguły domyślne (maskowanie kolumn o typowych nazwach danych wrażliwych w każdej tabeli): wpisywane do ustawień
 /// nowej instalacji i proponowane w oknie „Add default rules”; użytkownik może je zmienić albo usunąć.
 pub fn default_rules() -> Vec<MaskRule> {
-    let mask = |column: String| MaskRule { table: "*".to_string(), column, when_column: String::new(), when_value: String::new(), action: RuleAction::Mask };
+    let mask = |column: String| MaskRule {
+        table: "*".to_string(),
+        skip_numbers_and_dates: !DEFAULT_NUMERIC_SENSITIVE.contains(&column.as_str()),
+        column,
+        when_column: String::new(),
+        when_value: String::new(),
+        action: RuleAction::Mask,
+    };
     DEFAULT_NAME_PARTS
         .iter()
         .map(|part| format!("*{part}*"))
@@ -170,16 +204,22 @@ pub struct MaskPlan {
     column_rules: Vec<Vec<(MaskRule, Option<usize>)>>,
     /// Kolumny bez reguły, których wartości wyglądają na dane wrażliwe (powód) - tylko do pokazania jako kandydat.
     candidates: Vec<Option<String>>,
+    /// Pierwsza reguła pasująca do nazwy kolumny, pominięta przez typ kolumny (liczba albo data) - do opisu stanu.
+    skipped_by_type: Vec<Option<MaskRule>>,
 }
 
 impl MaskPlan {
     pub fn new(columns: &[ColumnRef], rows: &[Vec<Cell>], rules: &[MaskRule]) -> MaskPlan {
+        let skipped_by_type = columns
+            .iter()
+            .map(|column| rules.iter().find(|rule| rule.matches_column(column) && rule.skipped_by_type(column)).cloned())
+            .collect();
         let column_rules = columns
             .iter()
             .map(|column| {
                 let mut matching: Vec<(MaskRule, Option<usize>)> = rules
                     .iter()
-                    .filter(|rule| rule.matches_column(column))
+                    .filter(|rule| rule.matches_column(column) && !rule.skipped_by_type(column))
                     .map(|rule| {
                         let condition_index = columns.iter().position(|other| {
                             other.name.eq_ignore_ascii_case(&rule.when_column)
@@ -203,7 +243,7 @@ impl MaskPlan {
                     .map(|kind| format!("values look like: {kind}"))
             })
             .collect();
-        MaskPlan { column_rules, candidates }
+        MaskPlan { column_rules, candidates, skipped_by_type }
     }
 
     fn decide(&self, row: &[Cell], column: usize) -> Decision {
@@ -269,6 +309,9 @@ impl MaskPlan {
         if let Some((rule, _)) = rules.first() {
             return ColumnMaskState { state: "conditional".to_string(), reason: format!("rule {}", rule.describe()) };
         }
+        if let Some(rule) = &self.skipped_by_type[column] {
+            return ColumnMaskState { state: "shown".to_string(), reason: format!("rule {} skips numbers and dates", rule.describe()) };
+        }
         match &self.candidates[column] {
             Some(reason) => ColumnMaskState { state: "candidate".to_string(), reason: format!("no rule; {reason}") },
             None => ColumnMaskState { state: "shown".to_string(), reason: "no rule".to_string() },
@@ -312,7 +355,11 @@ mod tests {
     use super::*;
 
     fn column(table: &str, name: &str) -> ColumnRef {
-        ColumnRef { name: name.to_string(), table: table.to_string() }
+        ColumnRef { name: name.to_string(), table: table.to_string(), number_or_date: false }
+    }
+
+    fn typed_column(table: &str, name: &str, sql_type: &str) -> ColumnRef {
+        ColumnRef { name: name.to_string(), table: table.to_string(), number_or_date: is_number_or_date_type(sql_type) }
     }
 
     fn rule(table: &str, column: &str, when: Option<(&str, &str)>, action: RuleAction) -> MaskRule {
@@ -322,7 +369,76 @@ mod tests {
             when_column: when.map(|(name, _)| name.to_string()).unwrap_or_default(),
             when_value: when.map(|(_, value)| value.to_string()).unwrap_or_default(),
             action,
+            skip_numbers_and_dates: false,
         }
+    }
+
+    #[test]
+    fn recognizes_number_and_date_types() {
+        for sql_type in ["int", "int(10) unsigned", "BIGINT", "decimal(10,2)", "tinyint(1)", "year", "date", "datetime(3)", "timestamp", "time", "double"] {
+            assert!(is_number_or_date_type(sql_type), "{sql_type} should be a number or date type");
+        }
+        for sql_type in ["varchar(255)", "char", "blob/text", "longblob", "varbinary(16)", "json", "enum('A','B')", "set", "bit(1)", "other", ""] {
+            assert!(!is_number_or_date_type(sql_type), "{sql_type} should not be a number or date type");
+        }
+    }
+
+    #[test]
+    fn rule_skipping_numbers_and_dates_masks_only_other_columns() {
+        let columns = vec![
+            typed_column("users", "email", "varchar"),
+            typed_column("users", "mail_sent_on", "timestamp"),
+            typed_column("users", "mail_count", "int"),
+            typed_column("users", "mail_raw", "blob/text"),
+        ];
+        let rows = vec![vec![
+            Cell::Text("x@example.pl".into()),
+            Cell::Date("2026-11-28 10:00:00".into()),
+            Cell::Int(3),
+            Cell::Text("raw mail".into()),
+        ]];
+        let skipping = MaskRule { skip_numbers_and_dates: true, ..rule("*", "*mail*", None, RuleAction::Mask) };
+        let plan = MaskPlan::new(&columns, &rows, &[skipping]);
+
+        assert!(plan.is_masked(&rows[0], 0));
+        assert!(!plan.is_masked(&rows[0], 1), "A timestamp column is skipped");
+        assert!(!plan.is_masked(&rows[0], 2), "An int column is skipped");
+        assert!(plan.is_masked(&rows[0], 3), "Text in a blob column is masked");
+        assert_eq!(plan.column_state(1).state, "shown");
+        assert!(plan.column_state(1).reason.contains("skips numbers and dates"));
+        assert_eq!(plan.cell_text(&rows[0], 2, MaskMode::Prefix3, true), Some("3".into()), "MCP shows the skipped number");
+
+        let every_type = MaskPlan::new(&columns, &rows, &[rule("*", "*mail*", None, RuleAction::Mask)]);
+        assert!(every_type.is_masked(&rows[0], 1) && every_type.is_masked(&rows[0], 2), "Without the option the rule covers every type");
+    }
+
+    #[test]
+    fn skipped_rule_lets_the_next_rule_decide() {
+        let columns = vec![typed_column("users", "phone_mail", "bigint")];
+        let rows = vec![vec![Cell::Int(48500100200)]];
+        let rules = vec![
+            MaskRule { skip_numbers_and_dates: true, ..rule("*", "*mail*", None, RuleAction::Show) },
+            rule("*", "*phone*", None, RuleAction::Mask),
+        ];
+        assert!(MaskPlan::new(&columns, &rows, &rules).is_masked(&rows[0], 0));
+    }
+
+    #[test]
+    fn default_rules_skip_numbers_and_dates_except_numeric_identifiers() {
+        let rules = default_rules();
+        let skips = |pattern: &str| rules.iter().find(|rule| rule.column == pattern).map(|rule| rule.skip_numbers_and_dates);
+        assert_eq!(skips("*mail*"), Some(true));
+        assert_eq!(skips("*token*"), Some(true));
+        assert_eq!(skips("*phone*"), Some(false));
+        assert_eq!(skips("*pesel*"), Some(false));
+        assert_eq!(skips("nip"), Some(false));
+        assert_eq!(skips("ip"), Some(false));
+    }
+
+    #[test]
+    fn rules_saved_without_the_option_cover_every_type() {
+        let saved: MaskRule = serde_json::from_str(r#"{"table":"*","column":"*mail*","action":"mask"}"#).unwrap();
+        assert!(!saved.skip_numbers_and_dates);
     }
 
     #[test]

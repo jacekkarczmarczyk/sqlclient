@@ -49,7 +49,8 @@ Hasło jest w `test-db/docker-compose.yml` (dotyczy tylko tej lokalnej bazy).
 - **Wyniki**: do 100 000 wierszy w pamięci, stronicowanie, sortowanie po kolumnach (Ctrl - kilka), zaznaczanie
   wierszy.
 - **Maskowanie** przy „Copy masked” i w MCP - tylko z reguł (tabela, kolumna - z `*` jako dowolnym tekstem,
-  np. `*mail*` - opcjonalny warunek „kolumna = wartość”, maskuj / jawnie) definiowanych przez użytkownika w aplikacji
+  np. `*mail*` - opcjonalny warunek „kolumna = wartość”, maskuj / jawnie, opcja „Skip numbers / dates” - reguła
+  pomija kolumny liczbowe i daty, np. `mail_count`, `mail_sent_on`) definiowanych przez użytkownika w aplikacji
   i zapisywanych w `%APPDATA%\sql-client\settings.json`. Nowa instalacja dostaje reguły domyślne; w istniejącej
   dodaje je „Add default rules…” w oknie Masking rules (z wyborem). Kolumny bez reguły, których wartości wyglądają
   na e-mail, IP, PESEL albo NIP, nie są maskowane - wynik pokazuje pasek z ostrzeżeniem i „Configure…”. W MCP

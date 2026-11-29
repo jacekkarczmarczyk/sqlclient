@@ -2,7 +2,7 @@
 
 use crate::cell::Cell;
 use crate::config::{self, Connection};
-use crate::masking::{ColumnMaskState, ColumnRef, MaskMode, MaskPlan, MaskRule};
+use crate::masking::{is_number_or_date_type, ColumnMaskState, ColumnRef, MaskMode, MaskPlan, MaskRule};
 use crate::sql_guard;
 use futures_util::StreamExt;
 use mysql_async::consts::{ColumnFlags, ColumnType};
@@ -40,7 +40,7 @@ pub struct ColumnInfo {
 
 impl ColumnInfo {
     fn reference(&self) -> ColumnRef {
-        ColumnRef { name: self.name.clone(), table: self.table.clone() }
+        ColumnRef { name: self.name.clone(), table: self.table.clone(), number_or_date: is_number_or_date_type(&self.type_name) }
     }
 }
 

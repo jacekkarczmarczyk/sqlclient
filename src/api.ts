@@ -82,6 +82,8 @@ export interface MaskRule {
   whenColumn: string;
   whenValue: string;
   action: 'mask' | 'show';
+  /** Reguła nie dotyczy kolumn liczbowych ani dat (np. `*mail*` pomija `mail_count`, `mail_sent_on`). */
+  skipNumbersAndDates: boolean;
 }
 
 export interface Settings {
@@ -177,7 +179,7 @@ export const api = {
   schemaTables: (connectionId: string) => invoke<SchemaTables>('describe_schema', { connectionId, table: null }),
   describeTable: (connectionId: string, table: string) => invoke<TableDescription>('describe_schema', { connectionId, table }),
   schemaColumns: (connectionId: string) => invoke<SchemaColumn[]>('schema_columns', { connectionId }),
-  ruleMaskStates: (columns: { table: string; name: string }[]) => invoke<SchemaColumnMask[]>('rule_mask_states', { columns }),
+  ruleMaskStates: (columns: { table: string; name: string; type: string }[]) => invoke<SchemaColumnMask[]>('rule_mask_states', { columns }),
   generationExpression: (connectionId: string, table: string, column: string) => invoke<string>('generation_expression', { connectionId, table, column }),
   showCreateTable: (connectionId: string, table: string) => invoke<string>('show_create_table', { connectionId, table }),
   installStatus: () => invoke<InstallStatus>('install_status'),
