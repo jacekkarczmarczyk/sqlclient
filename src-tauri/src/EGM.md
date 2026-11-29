@@ -136,7 +136,8 @@ mostem TCP.
   [bridge.rs:start; mcp.rs:call_bridge].
 - Zdarzenia do interfejsu: `history-changed`, `put-in-editor`; zmiana stanu okna (przywrócenie, fokus, miganie)
   [bridge.rs].
-- Instalacja: kopia `.exe`, `powershell` tworzący skrót, uruchomienie zainstalowanej kopii i zamknięcie bieżącej;
+- Instalacja: zmiana nazwy dotychczasowego `.exe` na `sql-client.<czas>.old` (bywa w użyciu przez proces `--mcp`;
+  stare `.old` usuwane przy kolejnej aktualizacji), kopia `.exe`, `powershell` tworzący skrót, uruchomienie zainstalowanej kopii i zamknięcie bieżącej;
   odinstalowanie: usunięcie skrótu i `cmd` usuwający katalog po 2 s [install.rs; commands.rs].
 
 ## Verification

@@ -48,10 +48,36 @@ fn powershell_quote(path: &std::path::Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', "''"))
 }
 
+/// Zainstalowany plik bywa w użyciu (proces `--mcp` uruchomiony przez Claude Code, działająca kopia programu) - Windows
+/// nie pozwala go nadpisać, ale pozwala zmienić nazwę. Stary plik dostaje nazwę `sql-client.<czas>.old`; takie pliki
+/// z poprzednich aktualizacji są usuwane, o ile nic ich już nie używa.
+fn move_aside_installed_exe() -> Result<(), String> {
+    let directory = install_dir();
+    if let Ok(entries) = std::fs::read_dir(&directory) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|extension| extension == "old") {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    let installed = installed_exe();
+    if !installed.exists() {
+        return Ok(());
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    std::fs::rename(&installed, directory.join(format!("sql-client.{stamp}.old")))
+        .map_err(|error| format!("Moving the previous version aside: {error}"))
+}
+
 /// Kopiuje bieżący plik programu do katalogu instalacji, tworzy skrót i uruchamia zainstalowaną kopię.
 pub fn install() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     std::fs::create_dir_all(install_dir()).map_err(|error| error.to_string())?;
+    move_aside_installed_exe()?;
     std::fs::copy(&exe, installed_exe()).map_err(|error| format!("Copying the program: {error}"))?;
     if let Some(shortcut) = shortcut_path() {
         let script = format!(
