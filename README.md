@@ -15,8 +15,10 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 Do pracy służy `pnpm tauri dev`. Zmiana w `src/` przeładowuje okno bez kompilowania Rusta, a zmiana w `src-tauri/`
-przebudowuje i restartuje program przyrostowo. Wersja deweloperska nie pyta o instalację i ma okno konsoli. Przy
-starcie nadpisuje `bridge.json`, więc póki działa, MCP rozmawia z nią, a nie z zainstalowaną kopią.
+przebudowuje i restartuje program przyrostowo. Wersja deweloperska nie pyta o instalację i ma okno konsoli. Build
+debug (`tauri dev`, `cargo test`) ma osobne dane: katalog `.dev-data/` w katalogu projektu (w `.gitignore`;
+połączenia, ustawienia, historia, `bridge.json`) i osobną usługę haseł `sql-client-dev` w Menedżerze poświadczeń -
+nie rusza danych zainstalowanej kopii, a MCP zainstalowanej kopii dalej rozmawia z nią.
 
 ## Baza testowa
 

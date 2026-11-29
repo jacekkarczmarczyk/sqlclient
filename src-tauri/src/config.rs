@@ -1,5 +1,7 @@
 //! Konfiguracja połączeń i ustawień w `%APPDATA%\sql-client`. Hasła są w Menedżerze poświadczeń Windows,
-//! nigdy w plikach JSON ani w odpowiedziach dla interfejsu i MCP.
+//! nigdy w plikach JSON ani w odpowiedziach dla interfejsu i MCP. Build debug (`tauri dev`, testy) ma osobny katalog
+//! `.dev-data` w katalogu projektu (w `.gitignore`) i osobną usługę haseł - instancja testowa nie rusza danych wersji
+//! produkcyjnej.
 
 use crate::masking::{default_rules, MaskMode, MaskRule};
 use serde::{Deserialize, Serialize};
@@ -7,7 +9,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const KEYRING_SERVICE: &str = "sql-client";
+/// Usługa haseł w Menedżerze poświadczeń; build debug - osobna, testowa.
+const KEYRING_SERVICE: &str = if cfg!(debug_assertions) { "sql-client-dev" } else { "sql-client" };
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -51,7 +54,12 @@ pub struct Settings {
     pub save_user_history: bool,
 }
 
+/// Katalog danych: `%APPDATA%\sql-client`; build debug - `.dev-data` w katalogu projektu (poza `src-tauri`, żeby zapis
+/// historii nie przebudowywał programu w `tauri dev`).
 pub fn app_dir() -> PathBuf {
+    if cfg!(debug_assertions) {
+        return Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".dev-data");
+    }
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     base.join("sql-client")
 }
