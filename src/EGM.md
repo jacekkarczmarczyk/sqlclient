@@ -16,10 +16,19 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   `schema_completion`, `describe_schema` (`schemaTables` - z `estimatedRows` i `sizeBytes`, `describeTable` - klucze
   obce i `referencedBy` z `onUpdate` / `onDelete`), `schema_columns` (`schemaColumns`), `show_create_table`,
   `generation_expression`, `rule_mask_states` (`ruleMaskStates`), `install_status`, `install_app`, `uninstall_app`,
-  `mcp_info`; typy odpowiedzi (`Connection`, `QueryStatus`, `Page`, `MaskRule`, `Settings`, `HistoryEntry`,
-  `SchemaColumn`, `SchemaColumnMask`…) i `errorText` [api.ts].
-- `main.ts:start` - punkt wejścia: montuje UI w `#app`, odtwarza zakładki, nasłuchuje zdarzeń Tauri `put-in-editor`
-  (`{sql, connectionId, title}`) i `history-changed` [main.ts:start].
+  `mcp_info`, `get_mcp_enabled` / `set_mcp_enabled` (globalny wyłącznik MCP, ten sam co w menu traya), `quit_app`;
+  `testConnection(connection, password)` testuje wartości formularza bez zapisu; typy odpowiedzi (`Connection`,
+  `QueryStatus`, `Page`, `MaskRule`, `Settings`, `HistoryEntry`, `SchemaColumn`, `SchemaColumnMask`…) i `errorText`
+  [api.ts].
+- `main.ts:start` - punkt wejścia głównego okna: montuje UI w `#app`, odtwarza zakładki, nasłuchuje zdarzeń Tauri
+  `put-in-editor` (`{sql, connectionId, title}`; domyślny tytuł „from MCP N”), `history-changed`,
+  `connections-changed` (zapis w oknie połączeń z traya - przeładowanie połączeń), `mcp-enabled-changed` (globalny
+  wyłącznik MCP) i `confirm-quit` (Quit z traya: pytanie, że zamknięcie wyłączy MCP, potem `quit_app`) [main.ts:start].
+- `connectionsWindow.ts` - punkt wejścia drugiej strony `connections.html` (okno „Connections…” z menu traya): sam
+  dialog połączeń na całe okno (`body.standalone`, bez nagłówka); zapis wysyła `connections-changed`, zdarzenie
+  `connections-updated` (przełącznik MCP w głównym oknie) woła `refresh`; X okna (`onCloseRequested`) idzie przez
+  `requestClose` dialogu, a zamknięty dialog niszczy okno (`destroy`) [connectionsWindow.ts; styles.css:body.standalone;
+  vite.config.ts:rolldownOptions.input].
 - Skróty: Ctrl+Enter - uruchom, Ctrl+Shift+Enter - uruchom z wynikami w nowych zakładkach, Ctrl+Shift+E -
   EXPLAIN, Ctrl+Shift+F - formatuj [editor.ts:createEditor];
   Ctrl+Shift+C - kopiuj zamaskowany Markdown aktywnego wyniku; Ctrl+Shift+F także poza edytorem; Ctrl+Shift+T - nowa
@@ -32,7 +41,11 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Okna: `openConnectionsDialog`, `openMaskedCopyDialog`, `openRulesDialog`, `openHistoryDialog`,
   `openClearHistoryDialog`, `openColumnMaskingDialog`, `openDefaultRulesDialog`, `openMcpDialog`, `maybeAskInstall`,
   `openCreateTableDialog`, `openGenerationExpressionDialog` (oba przez `openSqlTextDialog`: SQL tylko do odczytu
-  z kolorowaniem, Copy z ikonką po lewej, Close po prawej), `confirmTruncate` [dialogs.ts].
+  z kolorowaniem, Copy z ikonką po lewej, Close po prawej), `confirmTruncate` [dialogs.ts];
+  `openConnectionsDialog(onChanged, onClose?)` zwraca `ConnectionsDialog`: `refresh` (po zmianie z zewnątrz - szkic bez
+  zmian bierze zapisaną wersję, ze zmianami - tylko nieruszone `mcpEnabled`) i `requestClose` (zamknięcie z pytaniem
+  o niezapisane zmiany) [dialogs.ts:openConnectionsDialog, ConnectionsDialog]; `openMcpDialog` ma checkbox
+  globalnego wyłącznika MCP („MCP enabled”) [dialogs.ts:openMcpDialog].
 - History w górnym pasku to split button: przycisk otwiera okno historii, strzałka - menu z przełącznikiem
   „Save my queries” (`Settings.saveUserHistory`, domyślnie wyłączony) i „Clear…” (okno z wyborem: moje zapytania,
   zapytania MCP) [main.ts:openHistoryMenu; dialogs.ts:openClearHistoryDialog].
@@ -42,7 +55,8 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   `showErrorMarks`, `showRunning`, `replaceStatementErrors`, `format`; `createSqlViewer` - podgląd SQL tylko do
   odczytu z kolorowaniem (MySQL, oneDark), z zaznaczaniem i Ctrl+A [editor.ts].
 - `splitStatements`, `statementAt` [splitter.ts]; `formatSql` [format.ts]; `locateSyntaxError` [sqlError.ts];
-  `parsePlan`, `Plan`, `PlanStep`, `Finding` [plan.ts]; `renderPlan` [planView.ts]; `createSchemaPanel(onOpenTable,
+  `parsePlan`, `Plan`, `PlanStep`, `Finding`, `ESTIMATE_OFF_FACTOR` (próg rozjazdu wierszy) [plan.ts]; `renderPlan`,
+  `renderJson` [planView.ts]; `createSchemaPanel(onOpenTable,
   onTableMenu, onColumnMenu)` (`show`, `refresh`, `reset`, `maskRulesChanged`) [schemaPanel.ts];
   `parseSchemaFilter`, `isEmptyFilter`, `matchesTable`, `matchesColumn`, `matchRanges` [schemaFilter.ts].
 - Panel schematu po prawej (przycisk „Schema” w górnym pasku chowa i pokazuje, `localStorage`
@@ -87,8 +101,10 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   i pusta tabela to „dowolna tabela”; nowa reguła na początek listy, bo decyduje pierwsza pasująca)
   [main.ts:openSchemaColumnMenu].
 - Pomocnicze DOM: `h`, `append`, `clear`, `toast`, `writeClipboard`, `formatNumber`, `formatDuration`, `formatBytes`,
-  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog`, `setDialogFocusTarget`, `selectableBlock`,
-  `svgIcon`, `icons` (`copy`, `table`, `lock`, `unlock`, `close`, `refresh`, `checkbox`) [dom.ts].
+  `askConfirm`, `askText`, `openContextMenu`, `openMenuBelow`, `openDialog` (`DialogOptions`: `wide`, `onClose`,
+  `confirmClose` - Escape, ✕ i klik obok pytają, zanim zamkną; zwracana funkcja zamyka bez pytania),
+  `setDialogFocusTarget`, `selectableBlock`, `svgIcon`, `icons` (`copy`, `table`, `lock`, `unlock`, `close`,
+  `refresh`, `database`, `trash`, `checkbox`) [dom.ts].
 
 ## Invariants
 
@@ -99,8 +115,16 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Połączenie zakładki wybiera się przyciskiem w górnym pasku (kolor, nazwa, ▾) otwierającym wspólne menu połączeń - te
   same pozycje co w strzałce przy Run; wybór tylko zmienia połączenie, bez uruchamiania [main.ts:renderTopbar,
   connectionMenuItems, switchConnection].
-- Obok wyboru połączenia małe chipy: „read-only” (tylko dla połączenia tylko do odczytu, w kolorze połączenia)
-  i „limit N s” (limit czasu zapytania); bez banera pod górnym paskiem [main.ts:renderTopbar].
+- Obok wyboru połączenia małe chipy - najpierw stałe, potem warunkowe (stałe nie przeskakują): przełącznik „MCP”
+  (dostęp MCP połączenia, to samo pole co w Connections; zielony - włączony, szary - wyłączony; przy globalnie
+  wyłączonym MCP cały chip przygaszony, nadal klikalny; zapis bez przerysowania paska - animacja kółka - i
+  `connections-updated` do okna z traya), „limit N s” (limit czasu zapytania), „read-only” (tylko dla połączenia
+  tylko do odczytu, w kolorze połączenia); bez banera pod górnym paskiem [main.ts:mcpSwitch, renderTopbar].
+- Górny pasek: przycisk „Connections” z ikoną bazy danych; przycisk MCP pokazuje „MCP off”, gdy MCP jest wyłączone
+  globalnie [main.ts:renderTopbar].
+- Teksty interfejsu nie wspominają Claude - program działa z każdym klientem MCP: „AI agents” / „MCP” (historia:
+  „MCP”, „MCP only”; Connections: „MCP access (AI agents)”); wyjątek - przykładowa komenda `claude mcp add` w oknie
+  MCP [dialogs.ts; main.ts].
 - Run to split button: strzałka otwiera menu połączeń; wybór zmienia połączenie zakładki (jak wybór w górnym pasku)
   i od razu uruchamia [main.ts:renderToolbar, openRunOnMenu].
 - Przycisk Run w trakcie wykonywania zamienia się w Cancel (anuluje bieżące zapytanie, kolejne są pomijane); osobnego
@@ -193,6 +217,7 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   po stronie serwera) nie ma zakresu „whole result”, bo w pamięci jest tylko bieżąca strona
   [dialogs.ts:openMaskedCopyDialog].
 - Przyciski Close i Cancel okien dialogowych mają ikonkę X [dom.ts:askConfirm, askText; dialogs.ts].
+- Escape zamyka tylko najwyższe okno dialogowe (np. samo potwierdzenie, nie okno pod nim) [dom.ts:openDialog].
 - Formatowanie: dialekt MariaDB, słowa kluczowe, funkcje i typy wielkimi literami, wcięcie 2 spacje; bez
   zaznaczenia cała zakładka; tylko skrótem Ctrl+Shift+F - bez przycisku [format.ts:formatSql;
   editor.ts:SqlEditor.format; main.ts:renderToolbar].
@@ -200,8 +225,16 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
   pusty fragment - koniec zapytania, nieznaleziony - cała linia [sqlError.ts:locateSyntaxError].
 - Pytanie o instalację tylko w buildzie produkcyjnym, raz na uruchomienie, gdy nie działa zainstalowana kopia
   i nie wybrano „don't ask again” [dialogs.ts:maybeAskInstall].
-- Hasło połączenia jest wysyłane do backendu tylko po wpisaniu; puste pole zostawia zapisane hasło
-  [dialogs.ts:openConnectionsDialog].
+- Hasło połączenia jest wysyłane do backendu tylko po wpisaniu; puste pole zostawia zapisane hasło - przy zapisie
+  i przy teście [dialogs.ts:openConnectionsDialog; api.ts:testConnection].
+- Okno Connections: każde połączenie ma szkic (`ConnectionEntry`: zapisana wersja, szkic, wpisane hasło, wynik
+  testu) - niezapisane zmiany zostają przy przechodzeniu między połączeniami, na liście „● unsaved” / „● new,
+  unsaved”; „+ Add connection” od razu dodaje i wybiera wpis; „Test connection” pod polami testuje wartości
+  formularza bez zapisu (wynik obok, zostaje przy połączeniu); „Save” zapisuje wszystkie zmienione połączenia po kolei
+  i zamyka okno (przy błędzie wybiera połączenie z błędem i zostawia okno); „Close”, Escape, ✕ i klik obok pytają
+  o niezapisane zmiany; kosz na pozycji listy (widoczny po najechaniu) - zapisane po potwierdzeniu, nowe od razu;
+  podpis „MCP access” zmienia się od razu po zmianie Read-only [dialogs.ts:openConnectionsDialog, isDirty, syncSaved,
+  saveAll, confirmClose; styles.css:.sidebar .item-delete, .unsaved, .test-result].
 
 ## Side Effects
 
@@ -212,7 +245,10 @@ historii, MCP i instalacji. Cała logika danych, maskowania i bazy jest w backen
 - Schowek: kopiowanie wyników, wartości skalarnych i komendy MCP [dom.ts:writeClipboard].
 - Trwałe zmiany przez backend: `save_settings` (reguły i tryb maskowania, pytanie o instalację, zapisywanie
   historii), `clear_history`, `save_connection`, `delete_connection`, `import_option_file`, `install_app`,
-  `uninstall_app` [dialogs.ts; main.ts:toggleColumnRule, openHistoryMenu, openSchemaColumnMenu].
+  `uninstall_app`, `set_mcp_enabled` (`mcp.json`); `quit_app` zamyka program [dialogs.ts; main.ts:toggleColumnRule,
+  openHistoryMenu, openSchemaColumnMenu, mcpSwitch, start].
+- Zdarzenia wysyłane z frontu: `connections-changed` (okno połączeń z traya → główne okno), `connections-updated`
+  (`emitTo('connections', …)` z przełącznika MCP w głównym oknie) [connectionsWindow.ts; main.ts:mcpSwitch].
 - Zmiany w bazie z menu tabeli panelu schematu: ANALYZE, OPTIMIZE i TRUNCATE TABLE (CHECK tylko sprawdza)
   [main.ts:openSchemaTableMenu].
 - Listenery na `document`: skróty klawiszowe, zamykanie menu, okien i menu kontekstowego [main.ts; dom.ts].
