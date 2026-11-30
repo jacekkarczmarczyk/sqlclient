@@ -87,6 +87,9 @@ pub fn run() {
             commands::mcp_info,
             commands::update_check,
             commands::update_dismiss,
+            commands::app_version,
+            commands::update_get_auto_check,
+            commands::update_set_auto_check,
             commands::update_install,
             commands::update_notes,
         ])

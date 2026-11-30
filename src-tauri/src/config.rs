@@ -109,14 +109,16 @@ pub fn save_mcp_enabled(enabled: bool) -> Result<(), String> {
     write_json(&app_dir().join("mcp.json"), &McpSwitch { enabled })
 }
 
-/// Stan aktualizacji (update.rs) - osobny plik, jak `mcp.json`: ostatnio sprawdzone wydanie, ukryta wersja i wersja
-/// z ostatniego uruchomienia (do notatek wydania po aktualizacji).
+/// Stan aktualizacji (update.rs) - osobny plik, jak `mcp.json`: ostatnio sprawdzone wydanie, ukryta wersja, wersja
+/// z ostatniego uruchomienia (do notatek wydania po aktualizacji) i wyłączenie automatycznego sprawdzania.
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UpdateState {
     pub latest: Option<serde_json::Value>,
     pub dismissed: Option<String>,
     pub last_version: Option<String>,
+    /// `true` - bez automatycznego sprawdzania (domyślnie sprawdza).
+    pub auto_check_off: bool,
 }
 
 pub fn load_update_state() -> UpdateState {

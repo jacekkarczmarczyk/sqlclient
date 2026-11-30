@@ -1,11 +1,11 @@
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { api, CellValue, ColumnInfo, ColumnMaskState, ConnectionView, CopyFormat, errorText, MaskRule, SchemaColumnMask, Settings, TableDescription } from './api';
-import { confirmTruncate, maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openGenerationExpressionDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
+import { confirmTruncate, maybeAskInstall,openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openGenerationExpressionDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
 import { append, askConfirm, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
 import { createSchemaPanel } from './schemaPanel';
-import { startUpdates } from './update';
+import { checkForUpdates, startUpdates } from './update';
 import { splitStatements, Statement, statementAt } from './splitter';
 import { locateSyntaxError } from './sqlError';
 
@@ -368,24 +368,40 @@ async function loadSchema(connectionId: string): Promise<void> {
 }
 
 /** Menu strzałki przy History: zapisywanie Twoich zapytań (zapytania MCP są zapisywane zawsze) i czyszczenie. */
-async function openHistoryMenu(anchor: HTMLElement): Promise<void> {
+/** Menu „Configuration” w górnym pasku: połączenia, reguły maskowania, historia, MCP i aktualizacje. */
+async function openConfigurationMenu(anchor: HTMLElement): Promise<void> {
   let settings: Settings;
+  let autoCheck: boolean;
+  let version: string;
   try {
-    settings = await api.getSettings();
+    [settings, autoCheck, version] = await Promise.all([api.getSettings(), api.getUpdateAutoCheck(), api.appVersion()]);
   } catch (error) {
     toast(errorText(error));
     return;
   }
   openMenuBelow(anchor, [
+    { icon: icons.database(), label: 'Connections…', action: () => void openConnectionsDialog(reloadConnections) },
+    { icon: icons.lock(), label: 'Masking rules…', action: () => void openRulesDialog(refreshAllColumnStates) },
+    null,
+    { icon: icons.history(), label: 'History…', action: () => void openHistoryDialog((sql) => addEditorTab(sql)).then((refresh) => { refreshHistory = refresh; }) },
     {
       icon: icons.checkbox(settings.saveUserHistory),
-      label: 'Save my queries',
+      label: 'Save my queries in history',
       action: () => void api.saveSettings({ ...settings, saveUserHistory: !settings.saveUserHistory })
         .then(() => toast(settings.saveUserHistory ? 'Your queries are no longer saved in history' : 'Your queries are saved in history'))
         .catch((error: unknown) => toast(errorText(error))),
     },
     null,
-    { label: 'Clear…', action: () => void openClearHistoryDialog(() => refreshHistory?.() ?? Promise.resolve()) },
+    // Stan globalnego wyłącznika widać w pasku („MCP off”); przełącza się w oknie MCP albo w trayu.
+    { icon: icons.agent(), label: 'MCP…', action: () => void openMcpDialog() },
+    null,
+    { label: `Updates · version ${version}`, disabled: true, action: () => {} },
+    {
+      icon: icons.checkbox(autoCheck),
+      label: 'Check automatically',
+      action: () => void api.setUpdateAutoCheck(!autoCheck).catch((error: unknown) => toast(errorText(error))),
+    },
+    { label: 'Check now', action: () => void checkForUpdates(true) },
   ]);
 }
 
@@ -532,13 +548,10 @@ function renderTopbar(): void {
     connection ? h('span', { class: 'chip', title: 'Query time limit' }, `limit ${connection.timeoutSeconds} s`) : null,
     connection?.readOnly ? h('span', { class: 'chip', style: `background:${connection.color}`, title: 'READ ONLY session; only SELECT, SHOW, DESCRIBE and EXPLAIN' }, 'read-only') : null,
     h('span', { class: 'spacer' }),
-    h('button', { class: 'btn icon-btn', onclick: () => void openConnectionsDialog(reloadConnections) }, icons.database(), 'Connections'),
-    h('button', { class: 'btn', onclick: () => void openRulesDialog(refreshAllColumnStates) }, '🔒 Masking rules'),
-    h('span', { class: 'split-btn' },
-      h('button', { class: 'btn', onclick: async () => { refreshHistory = await openHistoryDialog((sql) => addEditorTab(sql)); } }, 'History'),
-      h('button', { class: 'btn', title: 'History options', onclick: (event: Event) => void openHistoryMenu(event.currentTarget as HTMLElement) }, '▾')),
-    h('button', { class: 'btn', title: mcpEnabled ? 'MCP is on' : 'MCP is off - AI agents cannot use the application', onclick: () => void openMcpDialog() }, mcpEnabled ? 'MCP' : 'MCP off'),
-    h('button', { class: schemaVisible ? 'btn active' : 'btn', title: 'Show or hide the schema panel', onclick: () => toggleSchemaPanel() }, 'Schema'),
+    // Globalnie wyłączone MCP widać w pasku także po przeniesieniu MCP do menu Configuration.
+    mcpEnabled ? null : h('button', { class: 'btn danger', title: 'MCP is off - AI agents cannot use the application', onclick: () => void openMcpDialog() }, 'MCP off'),
+    h('button', { class: schemaVisible ? 'btn icon-btn active' : 'btn icon-btn', title: schemaVisible ? 'Hide the schema panel' : 'Show the schema panel', onclick: () => toggleSchemaPanel() }, icons.sidePanel(schemaVisible), 'Schema'),
+    h('button', { class: 'btn icon-btn', title: 'Connections, masking rules, query history, MCP and updates', onclick: (event: Event) => void openConfigurationMenu(event.currentTarget as HTMLElement) }, icons.gear(), 'Configuration ▾'),
   );
 }
 

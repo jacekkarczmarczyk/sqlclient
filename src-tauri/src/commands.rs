@@ -299,6 +299,22 @@ pub fn update_dismiss(version: String) -> Result<(), String> {
     update::dismiss(&version)
 }
 
+/// Wersja programu (w buildzie debug - także udawana, jak przy sprawdzaniu aktualizacji).
+#[tauri::command]
+pub fn app_version() -> String {
+    update::current_version()
+}
+
+#[tauri::command]
+pub fn update_get_auto_check() -> bool {
+    update::auto_check()
+}
+
+#[tauri::command]
+pub fn update_set_auto_check(enabled: bool) -> Result<(), String> {
+    update::set_auto_check(enabled)
+}
+
 /// „Install and restart”: pobiera i uruchamia nową wersję, a ten program kończy (nowa czeka na jego zamknięcie).
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {

@@ -197,6 +197,10 @@ export const api = {
   /** Najnowsze wydanie na GitHubie; `manual` - zawsze z sieci i także wersja ukryta przez Hide. */
   checkUpdate: (manual: boolean) => invoke<UpdateCheck>('update_check', { manual }),
   dismissUpdate: (version: string) => invoke<void>('update_dismiss', { version }),
+  appVersion: () => invoke<string>('app_version'),
+  /** Automatyczne sprawdzanie aktualizacji (domyślnie włączone); ręczne działa zawsze. */
+  getUpdateAutoCheck: () => invoke<boolean>('update_get_auto_check'),
+  setUpdateAutoCheck: (enabled: boolean) => invoke<void>('update_set_auto_check', { enabled }),
   /** Pobiera nową wersję i kończy program - nowa wersja podmienia zainstalowaną i ją uruchamia. */
   installUpdate: () => invoke<void>('update_install'),
   /** Notatki wydania przy pierwszym uruchomieniu nowszej wersji, inaczej null. */

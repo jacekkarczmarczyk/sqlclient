@@ -580,12 +580,17 @@ export async function openHistoryDialog(onOpen: (sql: string) => void): Promise<
     h('div', { class: 'row' }, h('span', {}, 'Filter:'), filterSelect),
     h('table', { class: 'simple' }, h('thead', {}, h('tr', {}, h('th', {}, 'time'), h('th', {}, 'who'), h('th', {}, 'connection'), h('th', {}, 'query'), h('th', {}, 'duration'), h('th', {}, 'rows'), h('th', {}, 'result'), h('th', {}, ''))), tbody));
   await refresh();
-  openDialog('History', body, null, { wide: true });
+  let close = (): void => {};
+  // Clear history… na dole po prawej; po wyczyszczeniu okno historii od razu się zamyka.
+  const footer = h('div', { class: 'foot' },
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn danger', onclick: () => openClearHistoryDialog(async () => close()) }, 'Clear history…'));
+  close = openDialog('History', body, footer, { wide: true });
   return refresh;
 }
 
 /** Czyszczenie historii z wyborem źródeł (Twoje zapytania, zapytania MCP); po wyczyszczeniu woła `onCleared`. */
-export function openClearHistoryDialog(onCleared: () => Promise<void>): void {
+function openClearHistoryDialog(onCleared: () => Promise<void>): void {
   let user = true;
   let claude = false;
   const message = h('div', { class: 'message' });

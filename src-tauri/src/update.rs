@@ -91,6 +91,9 @@ pub fn check(manual: bool) -> Result<UpdateCheck, String> {
         return Ok(UpdateCheck { current, latest: None, available: false, page: None });
     }
     let mut state = config::load_update_state();
+    if !manual && state.auto_check_off {
+        return Ok(UpdateCheck { current, latest: None, available: false, page: None });
+    }
     let cached = state
         .latest
         .clone()
@@ -118,6 +121,17 @@ pub fn check(manual: bool) -> Result<UpdateCheck, String> {
 pub fn dismiss(version: &str) -> Result<(), String> {
     let mut state = config::load_update_state();
     state.dismissed = Some(version.to_owned());
+    config::save_update_state(&state)
+}
+
+/// Automatyczne sprawdzanie (menu Configuration); ręczne działa zawsze.
+pub fn auto_check() -> bool {
+    !config::load_update_state().auto_check_off
+}
+
+pub fn set_auto_check(enabled: bool) -> Result<(), String> {
+    let mut state = config::load_update_state();
+    state.auto_check_off = !enabled;
     config::save_update_state(&state)
 }
 
