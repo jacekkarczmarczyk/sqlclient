@@ -5,7 +5,7 @@ import { bracketMatching, indentOnInput } from '@codemirror/language';
 import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { Decoration, DecorationSet, drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, WidgetType } from '@codemirror/view';
-import { writeClipboard } from './dom';
+import { icons, writeClipboard } from './dom';
 import { formatSql } from './format';
 
 /** Wynik skalarny pokazywany pod zapytaniem; `from`-`to` - zapytanie w tekście edytora, `value` null dla NULL. */
@@ -91,12 +91,17 @@ class InlineResultWidget extends WidgetType {
       });
       element.append(toggle);
     }
-    const copy = inlineButton('copy', () => {
+    // Ikonka kopiowania przed napisem; po skopiowaniu na chwilę „copied”.
+    const copyLabel = document.createElement('span');
+    copyLabel.textContent = 'copy';
+    const copy = inlineButton('', () => {
       void writeClipboard(full).then(() => {
-        copy.textContent = 'copied';
-        setTimeout(() => { copy.textContent = 'copy'; }, 1500);
+        copyLabel.textContent = 'copied';
+        setTimeout(() => { copyLabel.textContent = 'copy'; }, 1500);
       });
     });
+    copy.classList.add('cm-inline-icon-button');
+    copy.append(icons.copy(), copyLabel);
     element.append(copy);
     return element;
   }
@@ -339,6 +344,8 @@ export function createEditor(parent: HTMLElement, initialText: string, onRun: ()
             cursor: 'pointer',
           },
           '.cm-inline-button:hover': { color: '#dfe1e5', borderColor: '#5a5d63' },
+          '.cm-inline-icon-button': { display: 'inline-flex', alignItems: 'center', gap: '4px', verticalAlign: 'middle' },
+          '.cm-inline-icon-button svg': { width: '11px', height: '11px' },
         }),
       ],
     }),
