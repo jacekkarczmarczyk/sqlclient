@@ -117,6 +117,16 @@ export interface McpInfo {
   claudeCommand: string;
 }
 
+/** Plik .sql przekazany programowi (dwuklik, „Otwórz za pomocą”); `text` null - nie dało się go wczytać (`error`). */
+export interface OpenedFile {
+  path: string;
+  name: string;
+  text: string | null;
+  error: string | null;
+  /** Połączenie zakładki (narzędzie MCP open_file); null - połączenie aktywnej zakładki. */
+  connectionId: string | null;
+}
+
 export type CopyFormat = 'markdown' | 'tsv' | 'csv';
 
 /** Tabela otwarta ze stronicowaniem po stronie serwera (`open_table`); `rows` - szacunek, chyba że `exact`. */
@@ -189,6 +199,10 @@ export const api = {
   installStatus: () => invoke<InstallStatus>('install_status'),
   installApp: () => invoke<void>('install_app'),
   uninstallApp: () => invoke<void>('uninstall_app'),
+  /** Pliki .sql z argumentów startu (oddawane raz); przy działającym programie przychodzą zdarzeniem `open-files`. */
+  takeOpenFiles: () => invoke<OpenedFile[]>('take_open_files'),
+  /** Systemowy dźwięk błędu Windows. */
+  errorBeep: () => invoke<void>('error_beep'),
   mcpInfo: () => invoke<McpInfo>('mcp_info'),
   /** Globalny wyłącznik MCP (ten sam co w menu traya); zmiana wysyła zdarzenie `mcp-enabled-changed`. */
   getMcpEnabled: () => invoke<boolean>('get_mcp_enabled'),

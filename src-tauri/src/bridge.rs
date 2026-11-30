@@ -178,8 +178,8 @@ pub(crate) fn check_access(
     match tool {
         "list_connections" => Ok(()),
         "run_query" | "explain" | "describe_schema" | "show_create_table" => allowed(connection_argument(arguments, connections)?),
-        "put_in_editor" if arguments["connection"].is_null() => Ok(()),
-        "put_in_editor" => allowed(connection_argument(arguments, connections)?),
+        "put_in_editor" | "open_file" if arguments["connection"].is_null() => Ok(()),
+        "put_in_editor" | "open_file" => allowed(connection_argument(arguments, connections)?),
         "query_status" | "cancel_query" => {
             let query_id = string_argument(arguments, "queryId")?;
             let Some((connection_id, Source::Claude)) = query_owner(query_id) else {
@@ -254,6 +254,25 @@ pub async fn handle_tool(engine: &Arc<Engine>, app: &AppHandle, tool: &str, argu
             bring_to_front(app);
             Ok(json!({"inserted": true}))
         }
+        // Jak dwuklik na pliku (files.rs): nowa zakładka tylko do odczytu; treść nie wraca do agenta.
+        "open_file" => {
+            let path = std::path::PathBuf::from(string_argument(arguments, "path")?);
+            if !path.is_absolute() {
+                return Err("The path must be absolute.".to_string());
+            }
+            let mut opened = crate::files::from_arguments([path.display().to_string()], std::path::Path::new(""));
+            let Some(file) = opened.first_mut() else { return Err("Missing argument: path.".to_string()) };
+            if let Some(error) = &file.error {
+                return Err(format!("Cannot open {}: {error}", file.path));
+            }
+            if arguments["connection"].as_str().is_some() {
+                file.connection_id = Some(find_connection(arguments)?.id);
+            }
+            let name = file.name.clone();
+            app.emit_to("main", "open-files", opened).map_err(|error| error.to_string())?;
+            bring_to_front(app);
+            Ok(json!({"opened": true, "tab": name}))
+        }
         other => Err(format!("Unknown tool: {other}")),
     }
 }
@@ -304,6 +323,9 @@ mod tests {
         assert!(check("show_create_table", json!({"connection": "dev", "table": "users"})).is_ok());
         assert!(check("put_in_editor", json!({"sql": "SELECT 1", "connection": "dev"})).is_ok());
         assert!(check("put_in_editor", json!({"sql": "SELECT 1"})).is_ok(), "Without a connection the tab gets the current one");
+        assert!(check("open_file", json!({"path": "C:\\a.sql"})).is_ok());
+        assert!(check("open_file", json!({"path": "C:\\a.sql", "connection": "dev"})).is_ok());
+        assert!(check("open_file", json!({"path": "C:\\a.sql", "connection": "prod"})).is_err(), "Connection without MCP access");
         assert!(check("query_status", json!({"queryId": "mcp-dev"})).is_ok());
         assert!(check("cancel_query", json!({"queryId": "mcp-dev"})).is_ok());
     }

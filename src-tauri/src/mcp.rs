@@ -62,6 +62,14 @@ fn tools() -> Value {
                 "connection": connection,
                 "title": {"type": "string", "description": "Short tab title describing the query (default: \"from MCP N\")"}
             }, "required": ["sql"]}
+        },
+        {
+            "name": "open_file",
+            "description": "Opens an SQL file in a new editor tab in the SQL Client application (read-only - the application does not save files) and brings its window to the front, as if the user double-clicked the file. The file content is not returned.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "Absolute path of the file, e.g. C:\\\\project\\\\migrations\\\\001.sql"},
+                "connection": connection
+            }, "required": ["path"]}
         }
     ])
 }
@@ -150,8 +158,9 @@ mod tests {
     fn lists_tools_without_masking_options() {
         let response = handle_message(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
         let tools = response["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 8);
+        assert_eq!(tools.len(), 9);
         assert!(tools.iter().any(|tool| tool["name"] == "show_create_table"));
+        assert!(tools.iter().any(|tool| tool["name"] == "open_file"));
         let schema = serde_json::to_string(&response).unwrap().to_lowercase();
         assert!(!schema.contains("maskmode") && !schema.contains("unmask"), "MCP must not expose masking settings");
     }

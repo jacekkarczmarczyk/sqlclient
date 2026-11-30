@@ -3,6 +3,7 @@ pub mod cell;
 pub mod commands;
 pub mod config;
 pub mod engine;
+pub mod files;
 pub mod install;
 pub mod masking;
 pub mod mcp;
@@ -11,22 +12,37 @@ pub mod tray;
 pub mod update;
 
 use engine::Engine;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, WindowEvent};
 
 /// Nazwa w tytułach okien i podpowiedzi ikony w trayu; build debug - z „(dev)”, żeby nie mylić z zainstalowaną wersją.
 pub const APP_TITLE: &str = if cfg!(debug_assertions) { "SQL Client (dev)" } else { "SQL Client" };
 
+/// Pliki `.sql` z argumentów startu, czekające, aż strona je odbierze (`take_open_files`).
+pub struct PendingFiles(pub Mutex<Vec<files::OpenedFile>>);
+
 pub fn run() {
     let engine = Arc::new(Engine::new());
     let builder = tauri::Builder::default();
-    // Jedna instancja: ponowne uruchomienie pokazuje działające okno. Tylko w buildzie produkcyjnym - blokada idzie po
-    // identyfikatorze aplikacji, więc `tauri dev` nie mógłby wystartować obok zainstalowanej wersji.
+    // Jedna instancja: ponowne uruchomienie pokazuje działające okno, a podane w nim pliki .sql otwiera w zakładkach.
+    // Tylko w buildzie produkcyjnym - blokada idzie po identyfikatorze aplikacji, więc `tauri dev` nie mógłby
+    // wystartować obok zainstalowanej wersji.
     #[cfg(not(debug_assertions))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bridge::bring_to_front(app)));
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+        // Pierwszy argument - program.
+        let opened = files::from_arguments(args.into_iter().skip(1), std::path::Path::new(&cwd));
+        if !opened.is_empty() {
+            let _ = tauri::Emitter::emit_to(app, "main", "open-files", opened);
+        }
+        bridge::bring_to_front(app);
+    }));
     builder
         .manage(Arc::clone(&engine))
         .manage(tray::McpState::load())
+        .manage(PendingFiles(Mutex::new(files::from_arguments(
+            std::env::args().skip(1),
+            &std::env::current_dir().unwrap_or_default(),
+        ))))
         .setup(move |app| {
             if cfg!(debug_assertions) {
                 if let Some(window) = app.get_webview_window("main") {
@@ -84,6 +100,8 @@ pub fn run() {
             commands::install_status,
             commands::install_app,
             commands::uninstall_app,
+            commands::take_open_files,
+            commands::error_beep,
             commands::mcp_info,
             commands::update_check,
             commands::update_dismiss,

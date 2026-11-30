@@ -1,5 +1,5 @@
 import { emitTo, listen } from '@tauri-apps/api/event';
-import { api, CellValue, ColumnInfo, ColumnMaskState, ConnectionView, CopyFormat, errorText, MaskRule, SchemaColumnMask, Settings, TableDescription } from './api';
+import { api, CellValue, ColumnInfo, ColumnMaskState, OpenedFile, ConnectionView, CopyFormat, errorText, MaskRule, SchemaColumnMask, Settings, TableDescription } from './api';
 import { confirmTruncate, maybeAskInstall,openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openGenerationExpressionDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
 import { append, askConfirm, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
@@ -17,6 +17,10 @@ interface EditorTab {
   results: ResultTab[];
   activeResult: number;
   running: boolean;
+  /** Ścieżka pliku .sql otwartego w tej zakładce (tylko do odczytu - Ctrl+S go nie zapisuje). */
+  file?: string;
+  /** Treść pliku wczytana z dysku - zmieniona w edytorze daje gwiazdkę w tytule zakładki. */
+  fileText?: string;
 }
 
 const STORAGE_KEY = 'sql-client.tabs';
@@ -177,14 +181,30 @@ function currentResult(): ResultTab | null {
 }
 
 function saveTabs(): void {
-  writeStorage(STORAGE_KEY, JSON.stringify(tabs.map((tab) => ({ title: tab.title, connectionId: tab.connectionId, text: tab.editor.text() }))));
+  writeStorage(STORAGE_KEY, JSON.stringify(tabs.map((tab) => ({ title: tab.title, connectionId: tab.connectionId, text: tab.editor.text(), file: tab.file, fileText: tab.fileText }))));
 }
 
-function addEditorTab(text = '', connectionId?: string, title?: string): void {
+/** Zakładka z plikiem, którego treść w edytorze różni się od wczytanej (gwiazdka w tytule zakładki). */
+function isModified(tab: EditorTab): boolean {
+  return tab.file !== undefined && tab.fileText !== undefined && tab.editor.text() !== tab.fileText;
+}
+
+/** `file` - plik .sql otwarty w zakładce: ścieżka i treść wczytana z dysku (do porównania przy gwiazdce). */
+function addEditorTab(text = '', connectionId?: string, title?: string, file?: { path: string; text: string }): void {
   tabCounter++;
   const element = h('div', { style: 'height:100%' });
   const editor = createEditor(element, text, () => void runStatements(null), () => void runStatements('explain'), () => formatCurrent(), () => void runStatements(null, true));
-  editor.view.dom.addEventListener('keyup', () => saveTabs());
+  let modified = false;
+  const changed = (): void => {
+    saveTabs();
+    // Gwiazdka przy pliku pojawia się albo znika tylko przy zmianie stanu - pasek zakładek bez ciągłego przerysowania.
+    if (isModified(tab) !== modified) {
+      modified = !modified;
+      renderEditorTabs();
+    }
+  };
+  editor.view.dom.addEventListener('keyup', changed);
+  editor.view.dom.addEventListener('input', changed);
   const tab: EditorTab = {
     title: title ?? `query ${tabCounter}`,
     connectionId: connectionId ?? currentTab()?.connectionId ?? connections[0]?.id ?? '',
@@ -193,7 +213,10 @@ function addEditorTab(text = '', connectionId?: string, title?: string): void {
     results: [],
     activeResult: 0,
     running: false,
+    file: file?.path,
+    fileText: file?.text,
   };
+  modified = isModified(tab);
   tabs.push(tab);
   activateTab(tabs.length - 1);
   saveTabs();
@@ -560,14 +583,14 @@ function renderEditorTabs(): void {
   tabs.forEach((tab, index) => {
     editorTabsBar.append(h('span', {
       class: index === activeTab ? 'tab active' : 'tab',
-      title: 'Double-click to rename · middle-click to close · right-click for more',
+      title: `${tab.file ? `${tab.file} (read-only${isModified(tab) ? ', changed - the changes are not saved to the file' : ''})\n\n` : ''}Double-click to rename · middle-click to close · right-click for more`,
       onclick: () => activateTab(index),
       ondblclick: () => void renameEditorTab(index),
       oncontextmenu: (event: MouseEvent) => openTabMenu(event, index),
       ...middleClickClose(() => closeEditorTab(index)),
     },
       tab.running ? h('span', { class: 'spinner' }) : null,
-      tab.title,
+      isModified(tab) ? `${tab.title} *` : tab.title,
       h('span', { class: 'close', title: 'Close (Ctrl+W)', onclick: (event: Event) => { event.stopPropagation(); closeEditorTab(index); } }, '✕')));
   });
   editorTabsBar.append(h('span', { class: 'tab', title: 'New tab (Ctrl+Shift+T)', onclick: () => addEditorTab() }, '+'));
@@ -918,6 +941,17 @@ function setupSplitter(): void {
   });
 }
 
+/** Każdy plik .sql w nowej zakładce, z połączeniem aktywnej zakładki; nieczytelny - komunikat. */
+function openFiles(files: OpenedFile[]): void {
+  for (const file of files) {
+    if (file.text === null) {
+      toast(`Cannot open ${file.name}: ${file.error ?? 'unknown error'}`);
+      continue;
+    }
+    addEditorTab(file.text, file.connectionId && connectionById(file.connectionId) ? file.connectionId : undefined, file.name, { path: file.path, text: file.text });
+  }
+}
+
 async function start(): Promise<void> {
   document.getElementById('app')!.append(topbar, editorTabsBar, toolbar,
     h('div', { class: 'main-area' },
@@ -932,14 +966,21 @@ async function start(): Promise<void> {
     toast(errorText(error));
   }
   const saved = readStorage(STORAGE_KEY);
-  const savedTabs: { title: string; connectionId: string; text: string }[] = saved ? JSON.parse(saved) : [];
+  const savedTabs: { title: string; connectionId: string; text: string; file?: string; fileText?: string }[] = saved ? JSON.parse(saved) : [];
   if (savedTabs.length > 0) {
-    savedTabs.forEach((tab) => addEditorTab(tab.text, connectionById(tab.connectionId) ? tab.connectionId : undefined, tab.title));
+    savedTabs.forEach((tab) => addEditorTab(tab.text, connectionById(tab.connectionId) ? tab.connectionId : undefined, tab.title,
+      tab.file !== undefined ? { path: tab.file, text: tab.fileText ?? tab.text } : undefined));
     activateTab(0);
   } else {
     addEditorTab('SELECT 1;');
   }
   document.addEventListener('keydown', (event) => {
+    // Ctrl+S w zakładce z plikiem .sql: program plików nie zapisuje - komunikat i systemowy dźwięk błędu.
+    if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyS' && currentTab()?.file && !document.querySelector('.overlay')) {
+      event.preventDefault();
+      void api.errorBeep();
+      toast(`${currentTab().title} is read-only - SQL Client does not save files`);
+    }
     if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c' && currentResult()?.resultId) {
       event.preventDefault();
       void copyResult('markdown', 'selected', true);
@@ -964,6 +1005,9 @@ async function start(): Promise<void> {
     addEditorTab(event.payload.sql, event.payload.connectionId ?? undefined, event.payload.title ?? `from MCP ${tabCounter + 1}`);
     toast('An AI agent (MCP) added a query in a new tab');
   });
+  // Pliki .sql: z argumentów startu i - przy działającym programie - z kolejnego uruchomienia (dwuklik na pliku).
+  await listen<OpenedFile[]>('open-files', (event) => openFiles(event.payload));
+  openFiles(await api.takeOpenFiles().catch(() => []));
   await listen('history-changed', () => void refreshHistory?.());
   // Okno połączeń z traya zapisało zmiany.
   await listen('connections-changed', () => void reloadConnections());

@@ -642,7 +642,7 @@ export async function openMcpDialog(): Promise<void> {
     h('div', { class: 'kbd' }, 'Example - add to Claude Code (run in a terminal); other MCP clients: the same program path with the --mcp argument:'),
     h('pre', { class: 'preview' }, info.claudeCommand),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => { await writeClipboard(info.claudeCommand); message.textContent = 'Command copied.'; } }, 'Copy command'), message),
-    h('div', { class: 'kbd' }, 'Tools: list_connections, run_query, explain, query_status, cancel_query, describe_schema, put_in_editor. MCP cannot change masking settings.'),
+    h('div', { class: 'kbd' }, 'Tools: list_connections, run_query, explain, query_status, cancel_query, describe_schema, show_create_table, put_in_editor, open_file. MCP cannot change masking settings.'),
     h('div', { class: 'kbd' }, `Program: ${install.exePath}`),
     install.runningInstalledCopy
       ? h('div', {}, h('button', { class: 'btn danger', onclick: async () => {

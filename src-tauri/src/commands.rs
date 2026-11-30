@@ -284,6 +284,20 @@ pub fn uninstall_app(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Pliki `.sql` z argumentów uruchomienia - oddawane raz (strona otwiera je po starcie).
+#[tauri::command]
+pub fn take_open_files(pending: State<'_, crate::PendingFiles>) -> Vec<crate::files::OpenedFile> {
+    std::mem::take(&mut *pending.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
+
+/// Systemowy dźwięk błędu Windows (np. Ctrl+S w zakładce z plikiem tylko do odczytu).
+#[tauri::command]
+pub fn error_beep() {
+    unsafe {
+        let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(windows::Win32::UI::WindowsAndMessaging::MB_ICONERROR);
+    }
+}
+
 /// Zapytania do GitHuba blokują wątek - poza wątkiem okna.
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(work).await.map_err(|error| error.to_string())
