@@ -8,6 +8,7 @@ pub mod masking;
 pub mod mcp;
 pub mod sql_guard;
 pub mod tray;
+pub mod update;
 
 use engine::Engine;
 use std::sync::Arc;
@@ -84,6 +85,10 @@ pub fn run() {
             commands::install_app,
             commands::uninstall_app,
             commands::mcp_info,
+            commands::update_check,
+            commands::update_dismiss,
+            commands::update_install,
+            commands::update_notes,
         ])
         .run(tauri::generate_context!())
         .expect("Cannot start the application");

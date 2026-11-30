@@ -23,7 +23,7 @@ fn install_dir() -> PathBuf {
     base.join("Programs").join("sql-client")
 }
 
-fn installed_exe() -> PathBuf {
+pub fn installed_exe() -> PathBuf {
     install_dir().join("sql-client.exe")
 }
 
@@ -35,10 +35,9 @@ fn shortcut_path() -> Option<PathBuf> {
 
 pub fn status() -> Result<InstallStatus, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let running_installed_copy = exe.parent().map(|parent| parent == install_dir()).unwrap_or(false);
     Ok(InstallStatus {
         installed: installed_exe().exists(),
-        running_installed_copy,
+        running_installed_copy: is_installed_copy(),
         exe_path: exe.display().to_string(),
         install_dir: install_dir().display().to_string(),
     })
@@ -73,12 +72,22 @@ fn move_aside_installed_exe() -> Result<(), String> {
         .map_err(|error| format!("Moving the previous version aside: {error}"))
 }
 
+/// Czy działa zainstalowana kopia (a nie np. plik w Pobranych albo build debug).
+pub fn is_installed_copy() -> bool {
+    std::env::current_exe().ok().and_then(|exe| exe.parent().map(|parent| parent == install_dir())).unwrap_or(false)
+}
+
+/// Kopiuje `source` w miejsce zainstalowanego programu (poprzedni plik odsuwany na bok, bo bywa w użyciu).
+pub fn replace_installed_exe(source: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(install_dir()).map_err(|error| error.to_string())?;
+    move_aside_installed_exe()?;
+    std::fs::copy(source, installed_exe()).map(|_| ()).map_err(|error| format!("Copying the program: {error}"))
+}
+
 /// Kopiuje bieżący plik programu do katalogu instalacji, tworzy skrót i uruchamia zainstalowaną kopię.
 pub fn install() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    std::fs::create_dir_all(install_dir()).map_err(|error| error.to_string())?;
-    move_aside_installed_exe()?;
-    std::fs::copy(&exe, installed_exe()).map_err(|error| format!("Copying the program: {error}"))?;
+    replace_installed_exe(&exe)?;
     if let Some(shortcut) = shortcut_path() {
         let script = format!(
             "$s = (New-Object -ComObject WScript.Shell).CreateShortcut({}); $s.TargetPath = {}; $s.WorkingDirectory = {}; $s.Save()",

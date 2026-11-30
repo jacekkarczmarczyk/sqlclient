@@ -77,8 +77,9 @@ pub fn create(app: &App) -> tauri::Result<()> {
     let enabled = app.state::<McpState>().enabled();
     let mcp = CheckMenuItem::with_id(app, "mcp", "MCP enabled", true, enabled, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
+    let check_updates = MenuItem::with_id(app, "check-updates", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &connections, &mcp, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &connections, &mcp, &separator, &check_updates, &quit])?;
     *app.state::<McpState>().tray_item.lock().expect("MCP state lock") = Some(mcp);
 
     let mut builder = TrayIconBuilder::with_id("main")
@@ -97,6 +98,11 @@ pub fn create(app: &App) -> tauri::Result<()> {
                         let _ = item.set_checked(!enabled);
                     }
                 }
+            }
+            // Sprawdzenie i wynik (pasek albo „najnowsza wersja”) w oknie programu.
+            "check-updates" => {
+                bring_to_front(app);
+                let _ = app.emit_to("main", "check-updates", ());
             }
             "quit" => {
                 bring_to_front(app);

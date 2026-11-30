@@ -5,6 +5,7 @@ import { append, askConfirm, askText, clear, ContextMenuItem, h, icons, openCont
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
 import { createSchemaPanel } from './schemaPanel';
+import { startUpdates } from './update';
 import { splitStatements, Statement, statementAt } from './splitter';
 import { locateSyntaxError } from './sqlError';
 
@@ -971,6 +972,7 @@ async function start(): Promise<void> {
     }
   });
   await maybeAskInstall();
+  await startUpdates(document.getElementById('app')!);
 }
 
 void start();

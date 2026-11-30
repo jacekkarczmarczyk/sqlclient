@@ -1,0 +1,26 @@
+# git-cliff: notatki wydania z Conventional Commits, pogrupowane po typie; tylko pierwsza linia każdego commita.
+
+[changelog]
+header = ""
+body = """
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {{ commit.message | split(pat="\n") | first | trim | upper_first }}\
+{% endfor %}
+{% endfor %}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+commit_parsers = [
+  # Podbicia wersji, CI i porządki (np. dokumentacja EGM) nie są ciekawe w notatkach wydania.
+  { message = "^chore", skip = true },
+  { message = "^ci", skip = true },
+  { message = "^feat", group = "<!-- 0 -->Features" },
+  { message = "^fix", group = "<!-- 1 -->Bug fixes" },
+  { message = "^docs", group = "<!-- 2 -->Documentation" },
+  { message = ".*", group = "<!-- 3 -->Other" },
+]

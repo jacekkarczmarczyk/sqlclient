@@ -27,6 +27,14 @@ sha2 = "0.10"
 regex = "1"
 uuid = { version = "1", features = ["v4"] }
 futures-util = "0.3"
+# Aktualizacje (update.rs): WinHTTP z systemowym proxy, czekanie na zamknięcie starej wersji, komunikat błędu.
+# Ta sama wersja, której używa już Tauri - bez dodatkowej kompilacji całego pakietu.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # Build debug (tauri dev, cargo test): zależności bez informacji do debugowania - dużo mniejszy target/ i szybsze
 # linkowanie; nasz pakiet zostaje z pełnym debugowaniem.

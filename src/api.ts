@@ -194,7 +194,27 @@ export const api = {
   getMcpEnabled: () => invoke<boolean>('get_mcp_enabled'),
   setMcpEnabled: (enabled: boolean) => invoke<void>('set_mcp_enabled', { enabled }),
   quitApp: () => invoke<void>('quit_app'),
+  /** Najnowsze wydanie na GitHubie; `manual` - zawsze z sieci i także wersja ukryta przez Hide. */
+  checkUpdate: (manual: boolean) => invoke<UpdateCheck>('update_check', { manual }),
+  dismissUpdate: (version: string) => invoke<void>('update_dismiss', { version }),
+  /** Pobiera nową wersję i kończy program - nowa wersja podmienia zainstalowaną i ją uruchamia. */
+  installUpdate: () => invoke<void>('update_install'),
+  /** Notatki wydania przy pierwszym uruchomieniu nowszej wersji, inaczej null. */
+  updateNotes: () => invoke<ReleaseNotes | null>('update_notes'),
 };
+
+export interface UpdateCheck {
+  current: string;
+  latest: string | null;
+  available: boolean;
+  page: string | null;
+}
+
+export interface ReleaseNotes {
+  version: string;
+  notes: string;
+  page: string | null;
+}
 
 export function errorText(error: unknown): string {
   return typeof error === 'string' ? error : error instanceof Error ? error.message : JSON.stringify(error);

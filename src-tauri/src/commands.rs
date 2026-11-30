@@ -3,6 +3,7 @@
 use crate::config::{self, Connection, Settings};
 use crate::engine::{format_rows, Engine, HistoryEntry, Page, QueryStatus, SortKey, Source, TableOpened};
 use crate::install::{self, InstallStatus};
+use crate::update;
 use crate::masking::{ColumnMaskState, ColumnRef, MaskPlan, MaskRule};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -281,6 +282,34 @@ pub fn uninstall_app(app: AppHandle) -> Result<(), String> {
     install::uninstall()?;
     app.exit(0);
     Ok(())
+}
+
+/// Zapytania do GitHuba blokują wątek - poza wątkiem okna.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn update_check(manual: bool) -> Result<update::UpdateCheck, String> {
+    blocking(move || update::check(manual)).await?
+}
+
+#[tauri::command]
+pub fn update_dismiss(version: String) -> Result<(), String> {
+    update::dismiss(&version)
+}
+
+/// „Install and restart”: pobiera i uruchamia nową wersję, a ten program kończy (nowa czeka na jego zamknięcie).
+#[tauri::command]
+pub async fn update_install(app: AppHandle) -> Result<(), String> {
+    blocking(update::download_and_launch).await??;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_notes() -> Result<Option<update::ReleaseNotes>, String> {
+    blocking(update::notes_after_update).await
 }
 
 #[derive(Serialize)]

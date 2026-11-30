@@ -109,6 +109,24 @@ pub fn save_mcp_enabled(enabled: bool) -> Result<(), String> {
     write_json(&app_dir().join("mcp.json"), &McpSwitch { enabled })
 }
 
+/// Stan aktualizacji (update.rs) - osobny plik, jak `mcp.json`: ostatnio sprawdzone wydanie, ukryta wersja i wersja
+/// z ostatniego uruchomienia (do notatek wydania po aktualizacji).
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpdateState {
+    pub latest: Option<serde_json::Value>,
+    pub dismissed: Option<String>,
+    pub last_version: Option<String>,
+}
+
+pub fn load_update_state() -> UpdateState {
+    read_json(&app_dir().join("update.json")).unwrap_or_default()
+}
+
+pub fn save_update_state(state: &UpdateState) -> Result<(), String> {
+    write_json(&app_dir().join("update.json"), state)
+}
+
 /// Ustawienia; nowa instalacja (bez `settings.json`) dostaje reguły domyślne - zapisane przy pierwszym zapisie
 /// ustawień, potem zmienia je już tylko użytkownik.
 pub fn load_settings() -> Result<Settings, String> {
