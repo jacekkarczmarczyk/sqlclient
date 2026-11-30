@@ -14,8 +14,12 @@ function emptyConnection(): Connection {
   return { id: '', name: '', host: '127.0.0.1', port: 3306, user: '', database: '', readOnly: true, timeoutSeconds: 30, mcpEnabled: true, color: COLORS[0] };
 }
 
-/** Okno połączeń: lista, formularz, test, import z pliku opcji mysql; `onClose` - po zamknięciu (okno z traya). */
-export async function openConnectionsDialog(onChanged: () => void, onClose?: () => void): Promise<void> {
+/**
+ * Okno połączeń: lista, formularz, test, import z pliku opcji mysql; `onClose` - po zamknięciu (okno z traya).
+ * Zwraca odświeżenie po zmianie z zewnątrz (przełącznik MCP w górnym pasku): wybrane połączenie bez niezapisanych
+ * zmian bierze zapisaną wersję, z niezapisanymi - tylko `mcpEnabled`.
+ */
+export async function openConnectionsDialog(onChanged: () => void, onClose?: () => void): Promise<() => Promise<void>> {
   let connections: ConnectionView[] = await api.listConnections();
   let current: Connection = connections[0] ? { ...connections[0] } : emptyConnection();
   let password = '';
@@ -130,6 +134,21 @@ export async function openConnectionsDialog(onChanged: () => void, onClose?: () 
   );
   render();
   openDialog('Connections', h('div', { class: 'body' }, h('div', { class: 'split' }, sidebar, form)), footer, { wide: true, onClose });
+  return async () => {
+    const before = connections.find((connection) => connection.id === current.id);
+    connections = await api.listConnections();
+    const after = connections.find((connection) => connection.id === current.id);
+    if (before && after) {
+      // `current` pochodzi z kopii ConnectionView (może mieć hasPassword) - porównanie bez niego.
+      const fields = (connection: Connection): string => {
+        const { hasPassword: _hasPassword, ...rest } = connection as ConnectionView;
+        return JSON.stringify(rest);
+      };
+      current = fields(before) !== fields(current) ? { ...current, mcpEnabled: after.mcpEnabled } : { ...after };
+    }
+    renderSidebar();
+    renderForm();
+  };
 }
 
 /**

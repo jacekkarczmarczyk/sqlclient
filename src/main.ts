@@ -1,4 +1,4 @@
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, MaskRule, SchemaColumnMask, Settings, TableDescription } from './api';
 import { confirmTruncate, maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openGenerationExpressionDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
 import { append, askConfirm, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
@@ -480,6 +480,8 @@ function mcpSwitch(connection: ConnectionView): HTMLElement {
         // Bez przerysowania paska (animacja kółka) i bez reloadConnections, które czyści pamięć schematu.
         connection.mcpEnabled = input.checked;
         chip.title = titleFor(input.checked);
+        // Okno Connections z traya (jeśli otwarte); nie `connections-changed`, które przeładowuje główne okno.
+        void emitTo('connections', 'connections-updated');
       } catch (error) {
         input.checked = !input.checked;
         toast(errorText(error));
