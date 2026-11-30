@@ -1,11 +1,12 @@
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { api, CellValue, ColumnInfo, ColumnMaskState, OpenedFile, ConnectionView, CopyFormat, errorText, MaskRule, SchemaColumnMask, Settings, TableDescription } from './api';
-import { confirmTruncate, maybeAskInstall,openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openGenerationExpressionDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
+import { confirmTruncate, openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openGenerationExpressionDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
 import { append, askConfirm, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
 import { createSchemaPanel } from './schemaPanel';
 import { checkForUpdates, startUpdates } from './update';
+import { showInstaller } from './installer';
 import { splitStatements, Statement, statementAt } from './splitter';
 import { locateSyntaxError } from './sqlError';
 
@@ -952,7 +953,17 @@ function openFiles(files: OpenedFile[]): void {
   }
 }
 
+/** Pobrany program spoza katalogu instalacji: najpierw strona instalatora, program dopiero po „Run without installing”. */
 async function start(): Promise<void> {
+  const installer = await api.installerInfo().catch(() => null);
+  if (installer) {
+    showInstaller(document.getElementById('app')!, installer, () => void startApp());
+    return;
+  }
+  await startApp();
+}
+
+async function startApp(): Promise<void> {
   document.getElementById('app')!.append(topbar, editorTabsBar, toolbar,
     h('div', { class: 'main-area' },
       h('div', { class: 'workspace' }, editorHost, splitter, h('div', { class: 'results' }, resultTabsBar, resultPanel)),
@@ -1028,7 +1039,6 @@ async function start(): Promise<void> {
       await api.quitApp();
     }
   });
-  await maybeAskInstall();
   await startUpdates(document.getElementById('app')!);
 }
 

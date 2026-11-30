@@ -622,10 +622,9 @@ function openClearHistoryDialog(onCleared: () => Promise<void>): void {
   close = openDialog('Clear history', body, footer);
 }
 
-/** Informacje o MCP i instalacji. */
+/** Informacje o MCP: wyłącznik, komenda do dodania serwera, narzędzia, ścieżka programu. */
 export async function openMcpDialog(): Promise<void> {
   const info = await api.mcpInfo();
-  const install = await api.installStatus();
   const enabled = await api.getMcpEnabled();
   const message = h('div', { class: 'message ok' });
   const body = h('div', { class: 'body' },
@@ -643,47 +642,6 @@ export async function openMcpDialog(): Promise<void> {
     h('pre', { class: 'preview' }, info.claudeCommand),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => { await writeClipboard(info.claudeCommand); message.textContent = 'Command copied.'; } }, 'Copy command'), message),
     h('div', { class: 'kbd' }, 'Tools: list_connections, run_query, explain, query_status, cancel_query, describe_schema, show_create_table, put_in_editor, open_file. MCP cannot change masking settings.'),
-    h('div', { class: 'kbd' }, `Program: ${install.exePath}`),
-    install.runningInstalledCopy
-      ? h('div', {}, h('button', { class: 'btn danger', onclick: async () => {
-        if (await askConfirm('Uninstall', 'Uninstall the program? Connections and passwords are kept.', 'Uninstall')) {
-          await api.uninstallApp();
-        }
-      } }, 'Uninstall'))
-      : h('div', {}, h('button', { class: 'btn', onclick: () => void api.installApp() }, `Install to ${install.installDir}`)));
-  openDialog('MCP and installation', body, null);
-}
-
-/** Pytanie przy uruchomieniu kopii spoza katalogu instalacji: uruchom albo zainstaluj. */
-export async function maybeAskInstall(): Promise<void> {
-  if (!import.meta.env.PROD || sessionStorage.getItem('sql-client.installAsked') === '1') {
-    return;
-  }
-  sessionStorage.setItem('sql-client.installAsked', '1');
-  const [status, settings] = await Promise.all([api.installStatus(), api.getSettings()]);
-  if (status.runningInstalledCopy || settings.installPromptDismissed) {
-    return;
-  }
-  let dontAsk = false;
-  let close = (): void => {};
-  const body = h('div', { class: 'body' },
-    h('div', {}, status.installed ? 'The program is already installed. You started another copy - you can update the installed version with this copy.' : 'The program runs without installation. You can install it: the copy goes to your user folder and a shortcut to the Start menu (no administrator rights needed).'),
-    h('div', { class: 'kbd' }, status.installDir),
-    h('label', {}, h('input', { type: 'checkbox', onchange: (event: Event) => { dontAsk = (event.target as HTMLInputElement).checked; } }), ' don\'t ask again'));
-  const remember = async (): Promise<void> => {
-    if (dontAsk) {
-      await api.saveSettings({ ...settings, installPromptDismissed: true });
-    }
-  };
-  const footer = h('div', { class: 'foot' },
-    h('button', { class: 'btn', onclick: async () => { await remember(); close(); } }, 'Run'),
-    h('button', { class: 'btn primary', onclick: async () => {
-      await remember();
-      try {
-        await api.installApp();
-      } catch (error) {
-        toast(errorText(error));
-      }
-    } }, status.installed ? 'Update installation' : 'Install'));
-  close = openDialog('SQL Client', body, footer);
+    h('div', { class: 'kbd' }, `Program: ${info.exePath}`));
+  openDialog('MCP', body, null);
 }

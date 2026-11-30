@@ -301,6 +301,15 @@ table.simple input, table.simple select { width: 100%; }
 .context-menu .item.disabled:hover { background: transparent; }
 .context-menu .sep { border-top: 1px solid var(--border); margin: 4px 0; }
 
+.installer-card { display: grid; gap: 10px; padding: 24px 28px; }
+.installer-card h1 { margin: 0 0 4px; font-size: 20px; }
+.installer-intro, .installer-hint { margin: 0; color: var(--muted); }
+.installer-hint { font-size: 12px; }
+.installer-indent { margin-top: -6px; margin-left: 24px; }
+.installer-buttons .btn { display: inline-flex; align-items: center; gap: 8px; }
+.installer-check { display: flex; align-items: center; gap: 8px; }
+.installer-error { margin: 0; color: var(--danger); white-space: pre-line; }
+.installer-buttons { display: flex; gap: 8px; margin-top: 8px; }
 .update-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--border); }
 .update-bar .spacer { flex: 1; }
 .release-notes { white-space: pre-wrap; max-height: 60vh; overflow: auto; font-family: var(--mono); font-size: 12px; }

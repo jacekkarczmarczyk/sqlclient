@@ -89,7 +89,6 @@ export interface MaskRule {
 export interface Settings {
   maskMode: MaskMode;
   maskRules: MaskRule[];
-  installPromptDismissed: boolean;
   /** Zapisywanie Twoich zapytań w historii (domyślnie wyłączone); zapytania MCP są zapisywane zawsze. */
   saveUserHistory: boolean;
 }
@@ -105,16 +104,16 @@ export interface HistoryEntry {
   message: string | null;
 }
 
-export interface InstallStatus {
-  installed: boolean;
-  runningInstalledCopy: boolean;
-  exePath: string;
-  installDir: string;
+/** Strona instalatora (okno pokazuje ją zamiast programu): katalog instalacji. */
+export interface InstallerInfo {
+  directory: string;
 }
 
-export interface McpInfo {
-  exePath: string;
-  claudeCommand: string;
+export interface InstallChoices {
+  startMenu: boolean;
+  desktop: boolean;
+  /** Rejestracja dla plików .sql. */
+  associate: boolean;
 }
 
 /** Plik .sql przekazany programowi (dwuklik, „Otwórz za pomocą”); `text` null - nie dało się go wczytać (`error`). */
@@ -125,6 +124,11 @@ export interface OpenedFile {
   error: string | null;
   /** Połączenie zakładki (narzędzie MCP open_file); null - połączenie aktywnej zakładki. */
   connectionId: string | null;
+}
+
+export interface McpInfo {
+  exePath: string;
+  claudeCommand: string;
 }
 
 export type CopyFormat = 'markdown' | 'tsv' | 'csv';
@@ -196,9 +200,14 @@ export const api = {
   ruleMaskStates: (columns: { table: string; name: string; type: string }[]) => invoke<SchemaColumnMask[]>('rule_mask_states', { columns }),
   generationExpression: (connectionId: string, table: string, column: string) => invoke<string>('generation_expression', { connectionId, table, column }),
   showCreateTable: (connectionId: string, table: string) => invoke<string>('show_create_table', { connectionId, table }),
-  installStatus: () => invoke<InstallStatus>('install_status'),
-  installApp: () => invoke<void>('install_app'),
-  uninstallApp: () => invoke<void>('uninstall_app'),
+  /** Dane instalatora, gdy okno ma go pokazać zamiast programu, inaczej null. */
+  installerInfo: () => invoke<InstallerInfo | null>('installer_info'),
+  /** Wysokość okna instalatora dopasowana do strony (piksele CSS). */
+  installerFit: (height: number) => invoke<void>('installer_fit', { height }),
+  /** „Run without installing”: zwykłe okno programu, startują tray i MCP. */
+  installerSkip: () => invoke<void>('installer_skip'),
+  /** Instaluje, uruchamia zainstalowaną kopię i kończy instalator. */
+  installApp: (choices: InstallChoices) => invoke<void>('install_app', { choices }),
   /** Pliki .sql z argumentów startu (oddawane raz); przy działającym programie przychodzą zdarzeniem `open-files`. */
   takeOpenFiles: () => invoke<OpenedFile[]>('take_open_files'),
   /** Systemowy dźwięk błędu Windows. */

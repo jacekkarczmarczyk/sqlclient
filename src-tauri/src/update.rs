@@ -1,4 +1,4 @@
-//! Aktualizacje z wydań GitHub (jak w mdread). Zainstalowana kopia sprawdza najnowsze wydanie najwyżej raz na dobę
+//! Aktualizacje z wydań GitHub. Zainstalowana kopia sprawdza najnowsze wydanie najwyżej raz na dobę
 //! (wynik w `update.json`); nowsza wersja - pasek na dole okna. „Install and restart” pobiera `sql-client.exe` z
 //! wydania, sprawdza SHA-256 z `digest` podanego przez GitHub, uruchamia pobrany plik z `--update --after <pid>` i
 //! zamyka program; pobrany plik czeka na zamknięcie starego procesu i jego WebView2, podmienia zainstalowaną kopię i ją
@@ -11,7 +11,6 @@ use crate::{config, install};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::CloseHandle;
@@ -31,8 +30,6 @@ const ASSET: &str = "sql-client.exe";
 const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 const MAX_API_RESPONSE: usize = 1024 * 1024;
 const MAX_DOWNLOAD: usize = 64 * 1024 * 1024;
-/// Katalog danych WebView2 programu (identyfikator z tauri.conf.json) - jego `lockfile` jest otwarty, dopóki działa.
-const WEBVIEW_DIR: &str = "com.jacekkarczmarczyk.sqlclient";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -219,15 +216,7 @@ pub fn apply() {
     if let Some(pid) = after {
         wait_for_process(pid);
     }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let lock = PathBuf::from(local).join(WEBVIEW_DIR).join("EBWebView").join("lockfile");
-        for _ in 0..100 {
-            if !is_locked(&lock) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
+    install::wait_until_closed();
     let copied = std::env::current_exe().map_err(|error| error.to_string()).and_then(|source| {
         let mut result = Err(String::new());
         for _ in 0..25 {
@@ -256,12 +245,6 @@ fn wait_for_process(pid: u32) {
             let _ = CloseHandle(handle);
         }
     }
-}
-
-/// Czy WebView2 dalej używa katalogu danych (trzyma swój lockfile otwarty bez współdzielenia).
-fn is_locked(lock: &Path) -> bool {
-    use std::os::windows::fs::OpenOptionsExt;
-    lock.exists() && std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(lock).is_err()
 }
 
 /// Uchwyt WinHTTP zamykany przy zwolnieniu.

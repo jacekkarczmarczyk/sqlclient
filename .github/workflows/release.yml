@@ -1,6 +1,6 @@
 # Tag w rodzaju v0.1.0 buduje sql-client.exe i publikuje wydanie na GitHubie (z niego korzysta autoaktualizacja,
 # src-tauri/src/update.rs). Pierwsze wydanie dostaje krótką notkę, kolejne - commity od poprzedniego tagu pogrupowane
-# po typie (Conventional Commits, cliff.toml). Akcje zewnętrzne przypięte do commitów (wersja w komentarzu), jak w mdread.
+# po typie (Conventional Commits, cliff.toml). Akcje zewnętrzne przypięte do commitów (wersja w komentarzu).
 name: Release
 
 on:

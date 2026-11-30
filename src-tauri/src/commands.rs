@@ -2,8 +2,11 @@
 
 use crate::config::{self, Connection, Settings};
 use crate::engine::{format_rows, Engine, HistoryEntry, Page, QueryStatus, SortKey, Source, TableOpened};
-use crate::install::{self, InstallStatus};
+use crate::install;
 use crate::update;
+use crate::InstallerMode;
+use std::sync::atomic::Ordering;
+use tauri::Manager;
 use crate::masking::{ColumnMaskState, ColumnRef, MaskPlan, MaskRule};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -265,21 +268,55 @@ pub async fn schema_completion(engine: EngineState<'_>, connection_id: String) -
     engine.schema_completion(&connection_id).await
 }
 
-#[tauri::command]
-pub fn install_status() -> Result<InstallStatus, String> {
-    install::status()
+/// Szerokość okna instalatora (piksele logiczne); wysokość dopasowuje strona.
+pub const INSTALLER_WIDTH: f64 = 560.0;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallerInfo {
+    pub directory: String,
 }
 
+/// Dane strony instalatora, gdy okno ją pokazuje (install.rs:installer_mode), inaczej null.
 #[tauri::command]
-pub fn install_app(app: AppHandle) -> Result<(), String> {
-    install::install()?;
-    app.exit(0);
-    Ok(())
+pub fn installer_info(mode: State<'_, InstallerMode>) -> Option<InstallerInfo> {
+    mode.active().then(|| InstallerInfo { directory: install::install_dir().display().to_string() })
 }
 
+/// Wysokość okna instalatora dopasowana do strony (piksele logiczne), okno na środku ekranu.
 #[tauri::command]
-pub fn uninstall_app(app: AppHandle) -> Result<(), String> {
-    install::uninstall()?;
+pub fn installer_fit(app: AppHandle, height: f64) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("No window")?;
+    window.set_size(tauri::LogicalSize::new(INSTALLER_WIDTH, height)).map_err(|error| error.to_string())?;
+    window.center().map_err(|error| error.to_string())
+}
+
+/// „Run without installing”: okno instalatora staje się zwykłym oknem programu, startują tray i MCP.
+#[tauri::command]
+pub fn installer_skip(app: AppHandle, mode: State<'_, InstallerMode>) -> Result<(), String> {
+    mode.0.store(false, Ordering::Relaxed);
+    let window = app.get_webview_window("main").ok_or("No window")?;
+    let configure = || -> tauri::Result<()> {
+        window.set_title(crate::APP_TITLE)?;
+        window.set_resizable(true)?;
+        window.set_maximizable(true)?;
+        window.maximize()
+    };
+    configure().map_err(|error| error.to_string())?;
+    crate::start_services(&app).map_err(|error| error.to_string())
+}
+
+/// „Install”: instaluje, uruchamia zainstalowaną kopię i kończy instalator. Kopiowanie i czekanie na zamknięcie
+/// działającego programu - poza wątkiem okna.
+#[tauri::command]
+pub async fn install_app(app: AppHandle, choices: install::InstallChoices) -> Result<(), String> {
+    let associate = choices.associate;
+    blocking(move || install::install(&choices)).await??;
+    install::launch_installed()?;
+    // Windows nie pozwala programowi ustawić się jako domyślny dla .sql - wybiera użytkownik w Ustawieniach.
+    if associate {
+        crate::assoc::open_default_apps();
+    }
     app.exit(0);
     Ok(())
 }
@@ -352,10 +389,7 @@ pub struct McpInfo {
 #[tauri::command]
 pub fn mcp_info() -> Result<McpInfo, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let exe = match install::status() {
-        Ok(status) if status.installed => std::path::PathBuf::from(status.install_dir).join("sql-client.exe"),
-        _ => exe,
-    };
+    let exe = if install::installed_exe().exists() { install::installed_exe() } else { exe };
     Ok(McpInfo {
         exe_path: exe.display().to_string(),
         claude_command: format!("claude mcp add --scope user sql-client -- \"{}\" --mcp", exe.display()),

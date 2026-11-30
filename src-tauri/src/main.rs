@@ -6,6 +6,11 @@ fn main() {
         sql_client_lib::update::apply();
         return;
     }
+    // Odinstalowanie z „Aplikacje i funkcje” (install.rs).
+    if std::env::args().any(|argument| argument == "--uninstall") {
+        sql_client_lib::install::uninstall();
+        return;
+    }
     if std::env::args().any(|argument| argument == "--mcp") {
         sql_client_lib::mcp::run();
         return;
