@@ -209,6 +209,23 @@ pub fn save_settings(settings: Settings) -> Result<(), String> {
     config::save_settings(&settings)
 }
 
+/// Globalny wyłącznik MCP (ten sam co w menu traya).
+#[tauri::command]
+pub fn get_mcp_enabled(state: State<'_, crate::tray::McpState>) -> bool {
+    state.enabled()
+}
+
+#[tauri::command]
+pub fn set_mcp_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::tray::set_mcp_enabled(&app, enabled)
+}
+
+/// Zamknięcie programu (po potwierdzeniu w oknie) - kończy też most MCP.
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
 #[tauri::command]
 pub fn history(engine: EngineState<'_>) -> Vec<HistoryEntry> {
     engine.history()

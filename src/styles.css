@@ -93,7 +93,15 @@ pre.plan-json { flex: 1; min-height: 0; margin: 0; padding: 10px 12px; overflow:
 .json-number { color: #d19a66; }
 .json-literal { color: #56b6c2; }
 .chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--border); color: var(--text); white-space: nowrap; cursor: default; }
-
+/* Przełącznik MCP połączenia w górnym pasku: chip z suwakiem - włączony zielony, wyłączony szary;
+   .inactive - MCP wyłączone globalnie: cały chip przygaszony. */
+.chip.switch { gap: 6px; cursor: pointer; padding-left: 4px; transition: opacity .2s; }
+.chip.switch input { display: none; }
+.chip.switch .track { position: relative; width: 24px; height: 12px; border-radius: 999px; background: rgba(255,255,255,.18); transition: background-color .2s ease; }
+.chip.switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--text); transition: transform .1s ease; }
+.chip.switch input:checked + .track { background: var(--ok); }
+.chip.switch input:checked + .track::after { transform: translateX(12px); }
+.chip.switch.inactive { opacity: .5; }
 .tabs { display: flex; gap: 2px; padding: 4px 8px 0; background: var(--panel2); border-bottom: 1px solid var(--border); overflow-x: auto; }
 .tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-bottom: 0; border-radius: 6px 6px 0 0; cursor: pointer; color: var(--muted); background: var(--bg); white-space: nowrap; }
 .tab.active { color: var(--text); background: var(--panel); }
@@ -225,6 +233,11 @@ table.grid { border-collapse: collapse; font: 12.5px var(--mono); }
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-start; justify-content: center; padding-top: 6vh; z-index: 50; }
 .dialog { width: min(900px, 94vw); max-height: 88vh; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 16px 48px rgba(0,0,0,.6); }
 .dialog.wide { width: min(1200px, 96vw); }
+/* Okno połączeń z traya: dialog na całe okno, bez nagłówka (tytuł jest w pasku okna); kolejne dialogi - zwykłe. */
+body.standalone > .overlay:first-of-type { background: none; padding: 0; }
+body.standalone > .overlay:first-of-type > .dialog { width: 100vw; height: 100vh; max-height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
+body.standalone > .overlay:first-of-type > .dialog > h3 { display: none; }
+body.standalone > .overlay:first-of-type > .dialog > .body { flex: 1; }
 .dialog h3 { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .dialog .body { padding: 14px; display: grid; gap: 12px; overflow: auto; }
 .dialog .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }

@@ -186,6 +186,10 @@ export const api = {
   installApp: () => invoke<void>('install_app'),
   uninstallApp: () => invoke<void>('uninstall_app'),
   mcpInfo: () => invoke<McpInfo>('mcp_info'),
+  /** Globalny wyłącznik MCP (ten sam co w menu traya); zmiana wysyła zdarzenie `mcp-enabled-changed`. */
+  getMcpEnabled: () => invoke<boolean>('get_mcp_enabled'),
+  setMcpEnabled: (enabled: boolean) => invoke<void>('set_mcp_enabled', { enabled }),
+  quitApp: () => invoke<void>('quit_app'),
 };
 
 export function errorText(error: unknown): string {

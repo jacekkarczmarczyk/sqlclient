@@ -7,15 +7,32 @@ pub mod install;
 pub mod masking;
 pub mod mcp;
 pub mod sql_guard;
+pub mod tray;
 
 use engine::Engine;
 use std::sync::Arc;
+use tauri::{Manager, WindowEvent};
+
+/// Nazwa w tytułach okien i podpowiedzi ikony w trayu; build debug - z „(dev)”, żeby nie mylić z zainstalowaną wersją.
+pub const APP_TITLE: &str = if cfg!(debug_assertions) { "SQL Client (dev)" } else { "SQL Client" };
 
 pub fn run() {
     let engine = Arc::new(Engine::new());
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Jedna instancja: ponowne uruchomienie pokazuje działające okno. Tylko w buildzie produkcyjnym - blokada idzie po
+    // identyfikatorze aplikacji, więc `tauri dev` nie mógłby wystartować obok zainstalowanej wersji.
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bridge::bring_to_front(app)));
+    builder
         .manage(Arc::clone(&engine))
+        .manage(tray::McpState::load())
         .setup(move |app| {
+            if cfg!(debug_assertions) {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.set_title(APP_TITLE)?;
+                }
+            }
+            tray::create(app)?;
             let handle = app.handle().clone();
             let engine = Arc::clone(&engine);
             tauri::async_runtime::spawn(async move {
@@ -24,6 +41,15 @@ pub fn run() {
                 }
             });
             Ok(())
+        })
+        // Zamknięcie głównego okna chowa je do traya; program kończy Quit z menu traya.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_connections,
@@ -44,6 +70,9 @@ pub fn run() {
             commands::get_settings,
             commands::default_mask_rules,
             commands::save_settings,
+            commands::get_mcp_enabled,
+            commands::set_mcp_enabled,
+            commands::quit_app,
             commands::history,
             commands::clear_history,
             commands::schema_completion,

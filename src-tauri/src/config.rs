@@ -88,6 +88,27 @@ pub fn save_connections(connections: &[Connection]) -> Result<(), String> {
     write_json(&app_dir().join("connections.json"), &connections)
 }
 
+/// Globalny wyłącznik MCP (tray, okno MCP) - osobny plik, bo okno zapisuje `settings.json` w całości i nadpisałoby
+/// zmianę z traya.
+#[derive(Serialize, Deserialize)]
+struct McpSwitch {
+    enabled: bool,
+}
+
+impl Default for McpSwitch {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+pub fn load_mcp_enabled() -> bool {
+    read_json::<McpSwitch>(&app_dir().join("mcp.json")).map(|switch| switch.enabled).unwrap_or(true)
+}
+
+pub fn save_mcp_enabled(enabled: bool) -> Result<(), String> {
+    write_json(&app_dir().join("mcp.json"), &McpSwitch { enabled })
+}
+
 /// Ustawienia; nowa instalacja (bez `settings.json`) dostaje reguły domyślne - zapisane przy pierwszym zapisie
 /// ustawień, potem zmienia je już tylko użytkownik.
 pub fn load_settings() -> Result<Settings, String> {

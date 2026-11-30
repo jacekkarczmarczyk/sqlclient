@@ -60,7 +60,7 @@ fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "sql": {"type": "string"},
                 "connection": connection,
-                "title": {"type": "string", "description": "Short tab title describing the query (default: \"from Claude N\")"}
+                "title": {"type": "string", "description": "Short tab title describing the query (default: \"from MCP N\")"}
             }, "required": ["sql"]}
         }
     ])

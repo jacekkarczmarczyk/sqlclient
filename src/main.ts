@@ -1,7 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { api, ColumnMaskState, ConnectionView, CopyFormat, errorText, MaskRule, SchemaColumnMask, Settings, TableDescription } from './api';
 import { confirmTruncate, maybeAskInstall, openClearHistoryDialog, openColumnMaskingDialog, openConnectionsDialog, openCreateTableDialog, openGenerationExpressionDialog, openHistoryDialog, openMaskedCopyDialog, openMcpDialog, openRulesDialog } from './dialogs';
-import { append, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
+import { append, askConfirm, askText, clear, ContextMenuItem, h, icons, openContextMenu, openMenuBelow, setDialogFocusTarget, toast, writeClipboard } from './dom';
 import { createEditor, SqlEditor } from './editor';
 import { ResultHost, ResultTab } from './results';
 import { createSchemaPanel } from './schemaPanel';
@@ -28,6 +28,8 @@ let activeTab = 0;
 let tabCounter = 0;
 let pageSize = Number(readStorage(PAGE_SIZE_KEY) ?? 50) || 50;
 let refreshHistory: (() => Promise<void>) | null = null;
+/** Globalny wyłącznik MCP - przycisk MCP w górnym pasku pokazuje „MCP off”. */
+let mcpEnabled = true;
 const schemaCache = new Map<string, Record<string, string[]>>();
 
 function readStorage(key: string): string | null {
@@ -461,6 +463,32 @@ function toggleSchemaPanel(): void {
   renderAll();
 }
 
+/**
+ * Przełącznik dostępu MCP połączenia aktywnej zakładki (to samo pole co „MCP access” w Connections): zielony - włączony,
+ * szary - wyłączony; przy globalnie wyłączonym MCP (tray, okno MCP) cały chip wyszarzony, nadal klikalny.
+ */
+function mcpSwitch(connection: ConnectionView): HTMLElement {
+  const titleFor = (on: boolean): string =>
+    (on ? `AI agents (MCP) can use "${connection.name}" - click to block` : `AI agents (MCP) cannot use "${connection.name}" - click to allow`)
+    + (mcpEnabled ? '' : '\nMCP is off for the whole application (tray menu or the MCP window)');
+  const chip: HTMLElement = h('label', { class: mcpEnabled ? 'chip switch' : 'chip switch inactive', title: titleFor(connection.mcpEnabled) },
+    h('input', { type: 'checkbox', checked: connection.mcpEnabled, onchange: async (event: Event) => {
+      const input = event.target as HTMLInputElement;
+      const { hasPassword: _hasPassword, ...plain } = connection;
+      try {
+        await api.saveConnection({ ...plain, mcpEnabled: input.checked }, null);
+        // Bez przerysowania paska (animacja kółka) i bez reloadConnections, które czyści pamięć schematu.
+        connection.mcpEnabled = input.checked;
+        chip.title = titleFor(input.checked);
+      } catch (error) {
+        input.checked = !input.checked;
+        toast(errorText(error));
+      }
+    } }),
+    h('span', { class: 'track' }), 'MCP');
+  return chip;
+}
+
 function renderTopbar(): void {
   schemaPanel.element.style.display = schemaVisible ? '' : 'none';
   if (schemaVisible) {
@@ -477,15 +505,17 @@ function renderTopbar(): void {
   append(topbar,
     h('span', { class: 'app' }, 'Connection'),
     connections.length > 0 ? select : h('button', { class: 'btn primary', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Add connection'),
-    connection?.readOnly ? h('span', { class: 'chip', style: `background:${connection.color}`, title: 'READ ONLY session; only SELECT, SHOW, DESCRIBE and EXPLAIN' }, 'read-only') : null,
+    // Najpierw chipy widoczne zawsze (MCP, limit), potem warunkowe (read-only) - stałe nie przeskakują.
+    connection ? mcpSwitch(connection) : null,
     connection ? h('span', { class: 'chip', title: 'Query time limit' }, `limit ${connection.timeoutSeconds} s`) : null,
+    connection?.readOnly ? h('span', { class: 'chip', style: `background:${connection.color}`, title: 'READ ONLY session; only SELECT, SHOW, DESCRIBE and EXPLAIN' }, 'read-only') : null,
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Connections'),
     h('button', { class: 'btn', onclick: () => void openRulesDialog(refreshAllColumnStates) }, '🔒 Masking rules'),
     h('span', { class: 'split-btn' },
       h('button', { class: 'btn', onclick: async () => { refreshHistory = await openHistoryDialog((sql) => addEditorTab(sql)); } }, 'History'),
       h('button', { class: 'btn', title: 'History options', onclick: (event: Event) => void openHistoryMenu(event.currentTarget as HTMLElement) }, '▾')),
-    h('button', { class: 'btn', onclick: () => void openMcpDialog() }, 'MCP'),
+    h('button', { class: 'btn', title: mcpEnabled ? 'MCP is on' : 'MCP is off - AI agents cannot use the application', onclick: () => void openMcpDialog() }, mcpEnabled ? 'MCP' : 'MCP off'),
     h('button', { class: schemaVisible ? 'btn active' : 'btn', title: 'Show or hide the schema panel', onclick: () => toggleSchemaPanel() }, 'Schema'),
   );
 }
@@ -862,6 +892,7 @@ async function start(): Promise<void> {
   setDialogFocusTarget(() => currentTab()?.editor.view.focus());
   try {
     connections = await api.listConnections();
+    mcpEnabled = await api.getMcpEnabled();
   } catch (error) {
     toast(errorText(error));
   }
@@ -895,10 +926,29 @@ async function start(): Promise<void> {
     }
   });
   await listen<{ sql: string; connectionId: string | null; title: string | null }>('put-in-editor', (event) => {
-    addEditorTab(event.payload.sql, event.payload.connectionId ?? undefined, event.payload.title ?? `from Claude ${tabCounter + 1}`);
-    toast('Claude added a query in a new tab');
+    addEditorTab(event.payload.sql, event.payload.connectionId ?? undefined, event.payload.title ?? `from MCP ${tabCounter + 1}`);
+    toast('An AI agent (MCP) added a query in a new tab');
   });
   await listen('history-changed', () => void refreshHistory?.());
+  // Okno połączeń z traya zapisało zmiany.
+  await listen('connections-changed', () => void reloadConnections());
+  await listen<boolean>('mcp-enabled-changed', (event) => {
+    mcpEnabled = event.payload;
+    renderTopbar();
+  });
+  // Quit z menu traya: okno jest już pokazane, pytanie tutaj.
+  let askingQuit = false;
+  await listen('confirm-quit', async () => {
+    if (askingQuit) {
+      return;
+    }
+    askingQuit = true;
+    const quit = await askConfirm('Quit SQL Client', 'Quitting the program also stops MCP - AI agents will not be able to use SQL Client until you start it again. Are you sure you want to quit?', 'Quit');
+    askingQuit = false;
+    if (quit) {
+      await api.quitApp();
+    }
+  });
   await maybeAskInstall();
 }
 

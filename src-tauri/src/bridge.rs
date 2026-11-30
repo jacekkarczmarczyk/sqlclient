@@ -140,7 +140,7 @@ fn status_response(engine: &Engine, status: crate::engine::QueryStatus, raw: boo
 
 /// Przywraca okno z minimalizacji i próbuje dać mu fokus; gdy Windows nie pozwala przejąć pierwszego planu,
 /// miga ikona na pasku zadań.
-fn bring_to_front(app: &AppHandle) {
+pub(crate) fn bring_to_front(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -154,6 +154,7 @@ fn bring_to_front(app: &AppHandle) {
 
 const MCP_DISABLED: &str = "MCP access to this connection is disabled in the application.";
 const NO_SUCH_QUERY: &str = "No such query.";
+const MCP_OFF: &str = "MCP is turned off in the SQL Client application (tray menu or the MCP window).";
 
 fn connection_argument<'a>(arguments: &Value, connections: &'a [Connection]) -> Result<&'a Connection, String> {
     let wanted = arguments["connection"].as_str().ok_or("Missing argument: connection.")?;
@@ -192,6 +193,9 @@ pub(crate) fn check_access(
 }
 
 pub async fn handle_tool(engine: &Arc<Engine>, app: &AppHandle, tool: &str, arguments: &Value) -> Result<Value, String> {
+    if !app.state::<crate::tray::McpState>().enabled() {
+        return Err(MCP_OFF.to_string());
+    }
     check_access(tool, arguments, &config::load_connections()?, |query_id| engine.query_owner(query_id))?;
     match tool {
         "list_connections" => {

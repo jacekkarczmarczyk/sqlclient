@@ -14,8 +14,8 @@ function emptyConnection(): Connection {
   return { id: '', name: '', host: '127.0.0.1', port: 3306, user: '', database: '', readOnly: true, timeoutSeconds: 30, mcpEnabled: true, color: COLORS[0] };
 }
 
-/** Okno połączeń: lista, formularz, test, import z pliku opcji mysql. */
-export async function openConnectionsDialog(onChanged: () => void): Promise<void> {
+/** Okno połączeń: lista, formularz, test, import z pliku opcji mysql; `onClose` - po zamknięciu (okno z traya). */
+export async function openConnectionsDialog(onChanged: () => void, onClose?: () => void): Promise<void> {
   let connections: ConnectionView[] = await api.listConnections();
   let current: Connection = connections[0] ? { ...connections[0] } : emptyConnection();
   let password = '';
@@ -60,7 +60,7 @@ export async function openConnectionsDialog(onChanged: () => void): Promise<void
       ...field('Database', text('database')),
       ...field('Read-only', h('label', {}, h('input', { type: 'checkbox', checked: current.readOnly, onchange: (event: Event) => { current.readOnly = (event.target as HTMLInputElement).checked; } }), ' enforce (READ ONLY + only SELECT/SHOW/DESCRIBE/EXPLAIN)')),
       ...field('Query time limit', h('span', {}, h('input', { type: 'number', value: current.timeoutSeconds, style: 'width:90px', oninput: (event: Event) => { current.timeoutSeconds = Number((event.target as HTMLInputElement).value); } }), ' s')),
-      ...field('MCP access (Claude)', h('label', {}, h('input', { type: 'checkbox', checked: current.mcpEnabled, onchange: (event: Event) => { current.mcpEnabled = (event.target as HTMLInputElement).checked; } }), current.readOnly ? ' only SELECT/SHOW/DESCRIBE/EXPLAIN, masked results' : ' queries with masked results')),
+      ...field('MCP access (AI agents)', h('label', {}, h('input', { type: 'checkbox', checked: current.mcpEnabled, onchange: (event: Event) => { current.mcpEnabled = (event.target as HTMLInputElement).checked; } }), current.readOnly ? ' only SELECT/SHOW/DESCRIBE/EXPLAIN, masked results' : ' queries with masked results')),
       ...field('Color', h('span', {}, ...COLORS.map((color) => h('span', { class: color === current.color ? 'swatch sel' : 'swatch', style: `background:${color}`, onclick: () => { current.color = color; renderForm(); } })))),
     );
   };
@@ -129,7 +129,7 @@ export async function openConnectionsDialog(onChanged: () => void): Promise<void
     h('button', { class: 'btn primary', onclick: () => void save() }, 'Save'),
   );
   render();
-  openDialog('Connections', h('div', { class: 'body' }, h('div', { class: 'split' }, sidebar, form)), footer, { wide: true });
+  openDialog('Connections', h('div', { class: 'body' }, h('div', { class: 'split' }, sidebar, form)), footer, { wide: true, onClose });
 }
 
 /**
@@ -413,7 +413,7 @@ export async function openRulesDialog(onSaved: () => void): Promise<void> {
   close = openDialog('Masking rules', body, footer, { wide: true });
 }
 
-/** Historia zapytań użytkownika i Claude. */
+/** Historia zapytań użytkownika i klientów MCP. */
 export async function openHistoryDialog(onOpen: (sql: string) => void): Promise<() => Promise<void>> {
   let filter: 'all' | 'claude' | 'errors' = 'all';
   const tbody = h('tbody');
@@ -427,7 +427,7 @@ export async function openHistoryDialog(onOpen: (sql: string) => void): Promise<
         const statusText = { ok: 'OK', error: 'error', rejected: 'rejected', cancelled: 'cancelled' }[entry.status];
         tbody.append(h('tr', {},
           h('td', {}, new Date(entry.timeMs).toLocaleString('en-GB')),
-          h('td', {}, h('span', { class: entry.source === 'claude' ? 'tag claude' : 'tag' }, entry.source === 'claude' ? 'Claude' : 'You')),
+          h('td', {}, h('span', { class: entry.source === 'claude' ? 'tag claude' : 'tag' }, entry.source === 'claude' ? 'MCP' : 'You')),
           h('td', {}, entry.connectionName),
           h('td', { class: 'sql' }, entry.sql.length > 400 ? `${entry.sql.slice(0, 400)}…` : entry.sql),
           h('td', {}, entry.durationMs === null ? '-' : formatDuration(entry.durationMs)),
@@ -437,7 +437,7 @@ export async function openHistoryDialog(onOpen: (sql: string) => void): Promise<
       });
   };
   const filterSelect = h('select', { onchange: (event: Event) => { filter = (event.target as HTMLSelectElement).value as typeof filter; void refresh(); } },
-    h('option', { value: 'all' }, 'all'), h('option', { value: 'claude' }, 'Claude only'), h('option', { value: 'errors' }, 'errors and rejected'));
+    h('option', { value: 'all' }, 'all'), h('option', { value: 'claude' }, 'MCP only'), h('option', { value: 'errors' }, 'errors and rejected'));
   const body = h('div', { class: 'body' },
     h('div', { class: 'row' }, h('span', {}, 'Filter:'), filterSelect),
     h('table', { class: 'simple' }, h('thead', {}, h('tr', {}, h('th', {}, 'time'), h('th', {}, 'who'), h('th', {}, 'connection'), h('th', {}, 'query'), h('th', {}, 'duration'), h('th', {}, 'rows'), h('th', {}, 'result'), h('th', {}, ''))), tbody));
@@ -456,7 +456,7 @@ export function openClearHistoryDialog(onCleared: () => Promise<void>): void {
   const body = h('div', { class: 'body' },
     h('div', {}, 'Remove entries from the history file and the History list:'),
     checkbox('My queries', user, (value) => { user = value; }),
-    checkbox('MCP queries (Claude)', claude, (value) => { claude = value; }));
+    checkbox('MCP queries (AI agents)', claude, (value) => { claude = value; }));
   let close = (): void => {};
   const footer = h('div', { class: 'foot' },
     message,
@@ -483,10 +483,20 @@ export function openClearHistoryDialog(onCleared: () => Promise<void>): void {
 export async function openMcpDialog(): Promise<void> {
   const info = await api.mcpInfo();
   const install = await api.installStatus();
+  const enabled = await api.getMcpEnabled();
   const message = h('div', { class: 'message ok' });
   const body = h('div', { class: 'body' },
-    h('div', {}, 'Claude connects to the application through MCP: the same program started with ', h('code', {}, '--mcp'), '. Claude\'s queries appear in History, results are returned masked (masking rules and free text), and MCP access is switched off per connection in Connections.'),
-    h('div', { class: 'kbd' }, 'Add to Claude Code (run in a terminal):'),
+    h('label', {}, h('input', { type: 'checkbox', checked: enabled, onchange: async (event: Event) => {
+      const input = event.target as HTMLInputElement;
+      try {
+        await api.setMcpEnabled(input.checked);
+      } catch (error) {
+        input.checked = !input.checked;
+        toast(errorText(error));
+      }
+    } }), ' MCP enabled - when off, AI agents cannot use the application (also in the tray menu)'),
+    h('div', {}, 'AI agents connect to the application through MCP (any MCP client): the same program started with ', h('code', {}, '--mcp'), '. MCP queries appear in History, results are returned masked (masking rules and free text), and MCP access is switched off per connection in Connections.'),
+    h('div', { class: 'kbd' }, 'Example - add to Claude Code (run in a terminal); other MCP clients: the same program path with the --mcp argument:'),
     h('pre', { class: 'preview' }, info.claudeCommand),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => { await writeClipboard(info.claudeCommand); message.textContent = 'Command copied.'; } }, 'Copy command'), message),
     h('div', { class: 'kbd' }, 'Tools: list_connections, run_query, explain, query_status, cancel_query, describe_schema, put_in_editor. MCP cannot change masking settings.'),
