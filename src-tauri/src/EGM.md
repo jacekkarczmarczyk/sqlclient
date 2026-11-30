@@ -26,7 +26,8 @@ mostem TCP.
 - Tray: `McpState` (`load`, `enabled`) - globalny wyłącznik MCP; `set_mcp_enabled` (zapis `mcp.json`, znaczek w menu,
   zdarzenie `mcp-enabled-changed`); `create` - menu Show, Connections… (okno `connections` z `connections.html`,
   tworzone raz, potem tylko pokazywane), MCP enabled (znaczek), Quit (`bring_to_front` + `confirm-quit` do okna
-  `main` - pytanie i `quit_app` po stronie interfejsu); lewy klik w ikonę - `bring_to_front` [tray.rs].
+  `main` - pytanie i `quit_app` po stronie interfejsu); lewy klik w ikonę chowa widoczne, niezminimalizowane okno,
+  inaczej `bring_to_front` (bez sprawdzania fokusu - klik w tray zabiera go oknu) [tray.rs:toggle_main].
 - `test_connection(connection, password)` - test z wartości formularza (także niezapisanego połączenia): jednorazowe
   `Conn` poza pulą, z tym samym przygotowaniem sesji, potem `disconnect`; puste hasło - zapisane hasło połączenia z id,
   bez id - puste [commands.rs:test_connection; engine.rs:test_connection].

@@ -1,5 +1,5 @@
 //! Ikona w zasobniku systemowym: zamknięcie głównego okna tylko je chowa (program i most MCP działają dalej), lewy
-//! klik w ikonę przywraca okno, prawy - menu: Show, Connections… (osobne okno z samą konfiguracją połączeń),
+//! klik w ikonę chowa widoczne okno albo przywraca schowane, prawy - menu: Show, Connections… (osobne okno z samą konfiguracją połączeń),
 //! przełącznik „MCP enabled” i Quit (pytanie w oknie programu, potem `quit_app`).
 //!
 //! Globalny wyłącznik MCP (`McpState`) przetrwa restart (`config::save_mcp_enabled`); przy wyłączonym most odrzuca
@@ -58,6 +58,19 @@ fn open_connections_window(app: &AppHandle) {
     }
 }
 
+/// Lewy klik w ikonę: okno widoczne (nie zminimalizowane) - chowa je, inaczej przywraca. Bez sprawdzania fokusu -
+/// klik w tray zabiera go oknu, zanim przyjdzie zdarzenie.
+fn toggle_main(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+        let _ = window.hide();
+    } else {
+        bring_to_front(app);
+    }
+}
+
 pub fn create(app: &App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
     let connections = MenuItem::with_id(app, "connections", "Connections…", true, None::<&str>)?;
@@ -93,7 +106,7 @@ pub fn create(app: &App) -> tauri::Result<()> {
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                bring_to_front(tray.app_handle());
+                toggle_main(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
