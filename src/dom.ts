@@ -145,10 +145,13 @@ export const icons = {
     : `${SVG_START}<rect x="3" y="3" width="18" height="18" rx="3"/></svg>`),
 };
 
-/** Menu kontekstowe w miejscu kliknięcia; `null` w liście to separator. Zamyka się po wyborze, kliknięciu obok albo Escape. */
-export function openContextMenu(event: MouseEvent, items: (ContextMenuItem | null)[]): void {
+/**
+ * Menu kontekstowe w miejscu kliknięcia; `null` w liście to separator. Zamyka się po wyborze, kliknięciu obok albo
+ * Escape. Zwraca funkcję podmieniającą pozycje otwartego menu (np. po doładowaniu danych); po zamknięciu nic nie robi.
+ */
+export function openContextMenu(event: MouseEvent, items: (ContextMenuItem | null)[]): (items: (ContextMenuItem | null)[]) => void {
   event.preventDefault();
-  openMenuAt(event.clientX, event.clientY, items);
+  return openMenuAt(event.clientX, event.clientY, items);
 }
 
 /** To samo menu pod elementem (np. strzałką split buttona), wyrównane do jego lewej krawędzi (przy prawym brzegu okna - przesunięte). */
@@ -157,7 +160,7 @@ export function openMenuBelow(anchor: HTMLElement, items: (ContextMenuItem | nul
   openMenuAt(rect.left, rect.bottom + 2, items);
 }
 
-function openMenuAt(x: number, y: number, items: (ContextMenuItem | null)[]): void {
+function openMenuAt(x: number, y: number, initialItems: (ContextMenuItem | null)[]): (items: (ContextMenuItem | null)[]) => void {
   document.querySelectorAll('.context-menu').forEach((menu) => menu.remove());
   const menu = h('div', { class: 'context-menu', style: `left:${x}px;top:${y}px` });
   const close = (): void => {
@@ -175,35 +178,42 @@ function openMenuAt(x: number, y: number, items: (ContextMenuItem | null)[]): vo
       close();
     }
   };
-  for (const item of items) {
-    if (item === null) {
-      menu.append(h('div', { class: 'sep' }));
-      continue;
+  const fill = (items: (ContextMenuItem | null)[]): void => {
+    menu.replaceChildren(...items.map((item) => item === null
+      ? h('div', { class: 'sep' })
+      : h('div', {
+        class: item.disabled ? 'item disabled' : 'item',
+        onclick: () => {
+          if (!item.disabled) {
+            close();
+            item.action();
+          }
+        },
+      }, h('span', { class: 'icon' }, item.icon ?? null),
+        h('span', { class: 'label' }, item.label, item.detail ? h('span', { class: 'detail', title: item.detail }, item.detail) : null),
+        h('span', { class: 'shortcut' }, item.shortcut ?? null))));
+    // Przy prawym i dolnym brzegu okna menu jest przesuwane, żeby się mieściło.
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+    const rect = menu.getBoundingClientRect();
+    if (rect.right > window.innerWidth) {
+      menu.style.left = `${window.innerWidth - rect.width - 4}px`;
     }
-    menu.append(h('div', {
-      class: item.disabled ? 'item disabled' : 'item',
-      onclick: () => {
-        if (!item.disabled) {
-          close();
-          item.action();
-        }
-      },
-    }, h('span', { class: 'icon' }, item.icon ?? null),
-      h('span', { class: 'label' }, item.label, item.detail ? h('span', { class: 'detail', title: item.detail }, item.detail) : null),
-      h('span', { class: 'shortcut' }, item.shortcut ?? null)));
-  }
+    if (rect.bottom > window.innerHeight) {
+      menu.style.top = `${window.innerHeight - rect.height - 4}px`;
+    }
+  };
   document.body.append(menu);
-  const rect = menu.getBoundingClientRect();
-  if (rect.right > window.innerWidth) {
-    menu.style.left = `${window.innerWidth - rect.width - 4}px`;
-  }
-  if (rect.bottom > window.innerHeight) {
-    menu.style.top = `${window.innerHeight - rect.height - 4}px`;
-  }
+  fill(initialItems);
   setTimeout(() => {
     document.addEventListener('mousedown', onOutside);
     document.addEventListener('keydown', onKey);
   });
+  return (items) => {
+    if (menu.isConnected) {
+      fill(items);
+    }
+  };
 }
 
 /**

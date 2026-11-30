@@ -13,6 +13,10 @@ export interface SchemaPanel {
   reset(): void;
   /** Reguły maskowania się zmieniły - znaczniki kolumn liczone od nowa. */
   maskRulesChanged(): void;
+  /** Wczytany już opis tabeli połączenia (kolumny, klucze) albo null. */
+  cachedDescription(connectionId: string, table: string): TableDescription | null;
+  /** Opis tabeli: wczytany albo wczytywany teraz - trafia do panelu, rozwinięcie tabeli go nie pobiera ponownie. */
+  describe(connectionId: string, table: string): Promise<TableDescription>;
 }
 
 const WIDTH_KEY = 'sql-client.schemaPanelWidth';
@@ -103,16 +107,26 @@ export function createSchemaPanel(
       .finally(() => { if (id === connectionId) render(); });
   };
 
-  const loadDescription = (table: string): void => {
-    const id = connectionId;
-    const key = descriptionKey(table);
+  /** Trwające wczytywania opisów (klucz jak w `descriptions`) - drugie żądanie tej samej tabeli czeka na pierwsze. */
+  const pendingDescriptions = new Map<string, Promise<TableDescription>>();
+
+  const loadDescription = (table: string, id = connectionId): Promise<TableDescription> => {
+    const key = `${id}\n${table}`;
     if (descriptions.get(key)?.state !== 'ready') {
       descriptions.set(key, { state: 'loading' });
     }
-    api.describeTable(id, table)
+    const promise = api.describeTable(id, table);
+    pendingDescriptions.set(key, promise);
+    promise
       .then((value) => descriptions.set(key, { state: 'ready', value }))
       .catch((error: unknown) => descriptions.set(key, { state: 'error', message: errorText(error) }))
-      .finally(() => { if (id === connectionId) render(); });
+      .finally(() => {
+        if (pendingDescriptions.get(key) === promise) {
+          pendingDescriptions.delete(key);
+        }
+        if (id === connectionId) render();
+      });
+    return promise;
   };
 
   const loadAllColumns = (): void => {
@@ -511,6 +525,18 @@ export function createSchemaPanel(
       }
     },
     refresh,
+    cachedDescription(id: string, table: string): TableDescription | null {
+      const loaded = descriptions.get(`${id}\n${table}`);
+      return loaded?.state === 'ready' ? loaded.value : null;
+    },
+    describe(id: string, table: string): Promise<TableDescription> {
+      const key = `${id}\n${table}`;
+      const loaded = descriptions.get(key);
+      if (loaded?.state === 'ready') {
+        return Promise.resolve(loaded.value);
+      }
+      return pendingDescriptions.get(key) ?? loadDescription(table, id);
+    },
     reset(): void {
       tables.clear();
       descriptions.clear();
