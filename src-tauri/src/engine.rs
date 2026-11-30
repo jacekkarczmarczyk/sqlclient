@@ -891,13 +891,14 @@ impl Engine {
         }
         let indexes_sql = "SELECT INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? GROUP BY INDEX_NAME, NON_UNIQUE";
         let indexes: Vec<(String, i64, String)> = conn.exec(indexes_sql, (table,)).await.map_err(|error| error.to_string())?;
-        // ON UPDATE / ON DELETE z REFERENTIAL_CONSTRAINTS (nazwa ograniczenia w obrębie tabeli).
-        let foreign_keys_sql = "SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, r.UPDATE_RULE, r.DELETE_RULE FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL";
-        let foreign_keys: Vec<(String, String, String, String, String, String)> =
+        // ON UPDATE / ON DELETE z REFERENTIAL_CONSTRAINTS (nazwa ograniczenia w obrębie tabeli). LEFT JOIN - przy
+        // niektórych uprawnieniach (np. MariaDB) REFERENTIAL_CONSTRAINTS jest puste, a KEY_COLUMN_USAGE nie; reguły wtedy null.
+        let foreign_keys_sql = "SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, r.UPDATE_RULE, r.DELETE_RULE FROM information_schema.KEY_COLUMN_USAGE k LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL";
+        let foreign_keys: Vec<(String, String, String, String, Option<String>, Option<String>)> =
             conn.exec(foreign_keys_sql, (table,)).await.map_err(|error| error.to_string())?;
         // Klucze obce innych tabel tej bazy wskazujące na tę tabelę.
-        let referenced_by_sql = "SELECT k.CONSTRAINT_NAME, k.TABLE_NAME, k.COLUMN_NAME, k.REFERENCED_COLUMN_NAME, r.UPDATE_RULE, r.DELETE_RULE FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME WHERE k.REFERENCED_TABLE_SCHEMA = DATABASE() AND k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = ? ORDER BY k.TABLE_NAME, k.COLUMN_NAME";
-        let referenced_by: Vec<(String, String, String, String, String, String)> =
+        let referenced_by_sql = "SELECT k.CONSTRAINT_NAME, k.TABLE_NAME, k.COLUMN_NAME, k.REFERENCED_COLUMN_NAME, r.UPDATE_RULE, r.DELETE_RULE FROM information_schema.KEY_COLUMN_USAGE k LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME WHERE k.REFERENCED_TABLE_SCHEMA = DATABASE() AND k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = ? ORDER BY k.TABLE_NAME, k.COLUMN_NAME";
+        let referenced_by: Vec<(String, String, String, String, Option<String>, Option<String>)> =
             conn.exec(referenced_by_sql, (table,)).await.map_err(|error| error.to_string())?;
         Ok(serde_json::json!({
             "table": table,

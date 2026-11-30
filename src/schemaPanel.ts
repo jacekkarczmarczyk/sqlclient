@@ -215,8 +215,8 @@ export function createSchemaPanel(
   };
 
   /** ON DELETE, które coś robi z wierszami (CASCADE, SET NULL); RESTRICT / NO ACTION - bez odznaki. */
-  const onDeleteBadge = (rule: string): HTMLElement | null => {
-    const upper = rule.toUpperCase();
+  const onDeleteBadge = (rule: string | null): HTMLElement | null => {
+    const upper = (rule ?? '').toUpperCase();
     return upper === 'CASCADE' || upper === 'SET NULL'
       ? h('span', { class: `schema-badge ${upper === 'CASCADE' ? 'cascade' : 'setnull'}` }, upper)
       : null;
@@ -226,6 +226,10 @@ export function createSchemaPanel(
     const kind = generationKind(extra);
     return kind ? h('span', { class: 'schema-badge gen', title: `Generated column (${kind})` }, 'GEN') : null;
   };
+
+  /** Linie „ON UPDATE / ON DELETE” do podpowiedzi klucza; bez nich, gdy serwer nie udostępnił reguł. */
+  const rulesText = (key: { onUpdate: string | null; onDelete: string | null }): string =>
+    (key.onUpdate ? `\nON UPDATE ${key.onUpdate}` : '') + (key.onDelete ? `\nON DELETE ${key.onDelete}` : '');
 
   const renderDescription = (table: string): HTMLElement => {
     const loaded = descriptions.get(descriptionKey(table));
@@ -242,10 +246,10 @@ export function createSchemaPanel(
       section(table, 'Indexes', description.indexes.map((index) => h('div', { class: 'schema-row' },
         h('span', { class: 'schema-name' }, index.name, index.unique ? h('span', { class: 'schema-badge uq' }, 'UQ') : null),
         h('span', { class: 'schema-type' }, index.columns)))),
-      section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row schema-link', title: `${key.name}\nON UPDATE ${key.onUpdate}\nON DELETE ${key.onDelete}\n\nClick to go to ${tableOf(key.references)}`, onclick: () => reveal(tableOf(key.references), columnOf(key.references)) },
+      section(table, 'Foreign keys', description.foreignKeys.map((key) => h('div', { class: 'schema-row schema-link', title: `${key.name}${rulesText(key)}\n\nClick to go to ${tableOf(key.references)}`, onclick: () => reveal(tableOf(key.references), columnOf(key.references)) },
         h('span', { class: 'schema-name' }, key.column),
         h('span', { class: 'schema-type' }, `→ ${key.references}`, onDeleteBadge(key.onDelete))))),
-      section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row schema-link', title: `${reference.name}\nON UPDATE ${reference.onUpdate}\nON DELETE ${reference.onDelete}\n\nClick to go to ${tableOf(reference.from)}`, onclick: () => reveal(tableOf(reference.from), columnOf(reference.from)) },
+      section(table, 'Referenced by', description.referencedBy.map((reference) => h('div', { class: 'schema-row schema-link', title: `${reference.name}${rulesText(reference)}\n\nClick to go to ${tableOf(reference.from)}`, onclick: () => reveal(tableOf(reference.from), columnOf(reference.from)) },
         h('span', { class: 'schema-name' }, reference.from),
         h('span', { class: 'schema-type' }, `→ ${reference.column}`, onDeleteBadge(reference.onDelete))))));
   };
