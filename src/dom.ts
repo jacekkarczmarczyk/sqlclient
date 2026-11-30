@@ -154,22 +154,40 @@ export function openContextMenu(event: MouseEvent, items: (ContextMenuItem | nul
   return openMenuAt(event.clientX, event.clientY, items);
 }
 
-/** To samo menu pod elementem (np. strzałką split buttona), wyrównane do jego lewej krawędzi (przy prawym brzegu okna - przesunięte). */
+/** Otwarte menu i element, pod którym je otwarto (null - menu kontekstowe w miejscu kliknięcia). */
+let openedMenu: { anchor: HTMLElement | null; close: () => void } | null = null;
+
+/**
+ * To samo menu pod elementem (np. strzałką split buttona), wyrównane do jego lewej krawędzi (przy prawym brzegu okna -
+ * przesunięte). Ponowny klik w ten sam element zamyka otwarte menu.
+ */
 export function openMenuBelow(anchor: HTMLElement, items: (ContextMenuItem | null)[]): void {
+  if (openedMenu?.anchor === anchor) {
+    openedMenu.close();
+    return;
+  }
   const rect = anchor.getBoundingClientRect();
-  openMenuAt(rect.left, rect.bottom + 2, items);
+  openMenuAt(rect.left, rect.bottom + 2, items, anchor);
 }
 
-function openMenuAt(x: number, y: number, initialItems: (ContextMenuItem | null)[]): (items: (ContextMenuItem | null)[]) => void {
+function openMenuAt(x: number, y: number, initialItems: (ContextMenuItem | null)[], anchor: HTMLElement | null = null): (items: (ContextMenuItem | null)[]) => void {
+  openedMenu?.close();
   document.querySelectorAll('.context-menu').forEach((menu) => menu.remove());
   const menu = h('div', { class: 'context-menu', style: `left:${x}px;top:${y}px` });
   const close = (): void => {
     menu.remove();
     document.removeEventListener('mousedown', onOutside);
     document.removeEventListener('keydown', onKey);
+    if (openedMenu?.close === close) {
+      openedMenu = null;
+    }
   };
+  openedMenu = { anchor, close };
+  // Wciśnięcie na elemencie, pod którym jest menu, go nie zamyka - zamknie je klik (openMenuBelow), inaczej menu
+  // zamknięte przy wciśnięciu otworzyłoby się od nowa po puszczeniu.
   const onOutside = (outside: MouseEvent): void => {
-    if (!menu.contains(outside.target as Node)) {
+    const target = outside.target as Node;
+    if (!menu.contains(target) && !anchor?.contains(target)) {
       close();
     }
   };
