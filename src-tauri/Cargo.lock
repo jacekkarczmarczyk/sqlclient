@@ -3623,7 +3623,7 @@ dependencies = [
 
 [[package]]
 name = "sql-client"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "futures-util",
  "keyring",
