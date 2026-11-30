@@ -262,6 +262,15 @@ pre.preview { margin: 0; background: var(--bg); border: 1px solid var(--border);
 .sidebar .item { padding: 9px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
 .sidebar .item.active { background: #2e436e; }
 .sidebar .item small { display: block; color: var(--muted); }
+/* Kosz na pozycji listy połączeń - widoczny po najechaniu; oznaczenie niezapisanych zmian. */
+.sidebar .item { position: relative; padding-right: 36px; }
+.sidebar .item .item-delete { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); padding: 4px; color: var(--muted); opacity: 0; }
+.sidebar .item:hover .item-delete, .sidebar .item .item-delete:focus-visible { opacity: 1; }
+.sidebar .item .item-delete:hover { color: var(--danger); }
+.sidebar .item .unsaved { color: var(--warn); }
+.form .test-row { gap: 10px; }
+.form .test-result { color: #ffb3b3; white-space: pre-wrap; user-select: text; }
+.form .test-result.ok { color: var(--ok); }
 .form { padding: 4px 16px; display: grid; grid-template-columns: 190px minmax(0, 420px); gap: 10px 14px; align-items: center; }
 .form label { color: var(--muted); }
 .form .note { grid-column: 2; color: var(--muted); font-size: 12px; margin-top: -6px; }

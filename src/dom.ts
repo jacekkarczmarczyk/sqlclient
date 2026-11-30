@@ -138,6 +138,8 @@ export const icons = {
   unlock: () => svgIcon(`${SVG_START}<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/></svg>`),
   close: () => svgIcon(`${SVG_START}<path d="M6 6l12 12M18 6L6 18"/></svg>`),
   refresh: () => svgIcon(`${SVG_START}<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`),
+  database: () => svgIcon(`${SVG_START}<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>`),
+  trash: () => svgIcon(`${SVG_START}<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>`),
   checkbox: (checked: boolean) => svgIcon(checked
     ? `${SVG_START}<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 12l3.5 3.5L17 9"/></svg>`
     : `${SVG_START}<rect x="3" y="3" width="18" height="18" rx="3"/></svg>`),
@@ -230,11 +232,18 @@ export function setDialogFocusTarget(focus: () => void): void {
   restoreFocus = focus;
 }
 
+export interface DialogOptions {
+  wide?: boolean;
+  onClose?: () => void;
+  /** Przed zamknięciem przez Escape, ✕ albo klik obok: `false` zostawia okno (np. pytanie o niezapisane zmiany). */
+  confirmClose?: () => boolean | Promise<boolean>;
+}
+
 /**
- * Okno dialogowe; zwraca funkcję zamykającą. Po zamknięciu ostatniego okna fokus wraca do celu z
- * `setDialogFocusTarget` - nie zostaje na przycisku, który okno otworzył.
+ * Okno dialogowe; zwraca funkcję zamykającą (bez `confirmClose`). Escape dotyczy tylko najwyższego okna. Po zamknięciu
+ * ostatniego okna fokus wraca do celu z `setDialogFocusTarget` - nie zostaje na przycisku, który okno otworzył.
  */
-export function openDialog(title: Child, body: HTMLElement, footer: HTMLElement | null, options: { wide?: boolean; onClose?: () => void } = {}): () => void {
+export function openDialog(title: Child, body: HTMLElement, footer: HTMLElement | null, options: DialogOptions = {}): () => void {
   const close = (): void => {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
@@ -243,14 +252,20 @@ export function openDialog(title: Child, body: HTMLElement, footer: HTMLElement 
       restoreFocus();
     }
   };
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
+  const requestClose = async (): Promise<void> => {
+    if (!options.confirmClose || await options.confirmClose()) {
       close();
     }
   };
-  const overlay = h('div', { class: 'overlay', onmousedown: (event: Event) => { if (event.target === overlay) close(); } },
+  const onKey = (event: KeyboardEvent): void => {
+    const overlays = document.querySelectorAll('.overlay');
+    if (event.key === 'Escape' && overlays[overlays.length - 1] === overlay) {
+      void requestClose();
+    }
+  };
+  const overlay = h('div', { class: 'overlay', onmousedown: (event: Event) => { if (event.target === overlay) void requestClose(); } },
     h('div', { class: options.wide ? 'dialog wide' : 'dialog' },
-      h('h3', {}, title, h('span', { class: 'spacer' }), h('button', { class: 'btn link', onclick: close }, '✕')),
+      h('h3', {}, title, h('span', { class: 'spacer' }), h('button', { class: 'btn link', onclick: () => void requestClose() }, '✕')),
       body,
       footer));
   document.body.append(overlay);

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Uprawnienia głównego okna i okna połączeń (z traya)",
   "windows": ["main", "connections"],
-  "permissions": ["core:default", "core:window:allow-close"]
+  "permissions": ["core:default", "core:window:allow-close", "core:window:allow-destroy"]
 }

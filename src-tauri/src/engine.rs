@@ -312,6 +312,29 @@ fn to_cell(value: Value, column: &Column) -> Cell {
     }
 }
 
+fn connection_options(connection: &Connection, password: String) -> OptsBuilder {
+    OptsBuilder::default()
+        .ip_or_hostname(connection.host.clone())
+        .tcp_port(connection.port)
+        .user(Some(connection.user.clone()))
+        .pass(Some(password))
+        .db_name(if connection.database.is_empty() { None } else { Some(connection.database.clone()) })
+}
+
+/// Limit czasu zapytania i tryb READ ONLY / READ WRITE sesji.
+async fn prepare_session(conn: &mut mysql_async::Conn, connection: &Connection) -> Result<(), String> {
+    let mariadb = conn.server_version().0 >= 10;
+    let timeout = if mariadb {
+        format!("SET SESSION max_statement_time = {}", connection.timeout_seconds)
+    } else {
+        format!("SET SESSION max_execution_time = {}", u64::from(connection.timeout_seconds) * 1000)
+    };
+    conn.query_drop(timeout).await.map_err(|error| error.to_string())?;
+    let transaction_mode = if connection.read_only { "READ ONLY" } else { "READ WRITE" };
+    conn.query_drop(format!("SET SESSION TRANSACTION {transaction_mode}")).await.map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 impl Engine {
     pub fn new() -> Engine {
         let engine = Engine::default();
@@ -344,14 +367,7 @@ impl Engine {
         if let Some(pool) = self.pools.lock().unwrap().get(&connection.id) {
             return Ok(pool.clone());
         }
-        let password = config::get_password(&connection.id)?;
-        let options = OptsBuilder::default()
-            .ip_or_hostname(connection.host.clone())
-            .tcp_port(connection.port)
-            .user(Some(connection.user.clone()))
-            .pass(Some(password))
-            .db_name(if connection.database.is_empty() { None } else { Some(connection.database.clone()) });
-        let pool = Pool::new(options);
+        let pool = Pool::new(connection_options(connection, config::get_password(&connection.id)?));
         self.pools.lock().unwrap().insert(connection.id.clone(), pool.clone());
         Ok(pool)
     }
@@ -359,24 +375,23 @@ impl Engine {
     async fn prepared_connection(&self, connection: &Connection) -> Result<mysql_async::Conn, String> {
         let pool = self.pool(connection)?;
         let mut conn = pool.get_conn().await.map_err(|error| format!("Database connection: {error}"))?;
-        let mariadb = conn.server_version().0 >= 10;
-        let timeout = if mariadb {
-            format!("SET SESSION max_statement_time = {}", connection.timeout_seconds)
-        } else {
-            format!("SET SESSION max_execution_time = {}", u64::from(connection.timeout_seconds) * 1000)
-        };
-        conn.query_drop(timeout).await.map_err(|error| error.to_string())?;
-        let transaction_mode = if connection.read_only { "READ ONLY" } else { "READ WRITE" };
-        conn.query_drop(format!("SET SESSION TRANSACTION {transaction_mode}")).await.map_err(|error| error.to_string())?;
+        prepare_session(&mut conn, connection).await?;
         Ok(conn)
     }
 
-    pub async fn test_connection(&self, connection_id: &str) -> Result<String, String> {
-        let connection = self.connection(connection_id)?;
-        self.reset_pool(connection_id).await;
+    /// Test połączenia z wartości formularza (także niezapisanego): jednorazowe połączenie poza pulą, z tym samym
+    /// przygotowaniem sesji co zapytania. Puste hasło - zapisane hasło połączenia (gdy ma id).
+    pub async fn test_connection(&self, connection: &Connection, password: Option<String>) -> Result<String, String> {
+        let password = match password.filter(|password| !password.is_empty()) {
+            Some(password) => password,
+            None if !connection.id.is_empty() => config::get_password(&connection.id)?,
+            None => String::new(),
+        };
         let started = Instant::now();
-        let mut conn = self.prepared_connection(&connection).await?;
+        let mut conn = mysql_async::Conn::new(connection_options(connection, password)).await.map_err(|error| format!("Database connection: {error}"))?;
+        prepare_session(&mut conn, connection).await?;
         let version: Option<String> = conn.query_first("SELECT VERSION()").await.map_err(|error| error.to_string())?;
+        let _ = conn.disconnect().await;
         Ok(format!("connected, {}, {} ms", version.unwrap_or_default(), started.elapsed().as_millis()))
     }
 

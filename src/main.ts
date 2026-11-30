@@ -512,7 +512,7 @@ function renderTopbar(): void {
     connection ? h('span', { class: 'chip', title: 'Query time limit' }, `limit ${connection.timeoutSeconds} s`) : null,
     connection?.readOnly ? h('span', { class: 'chip', style: `background:${connection.color}`, title: 'READ ONLY session; only SELECT, SHOW, DESCRIBE and EXPLAIN' }, 'read-only') : null,
     h('span', { class: 'spacer' }),
-    h('button', { class: 'btn', onclick: () => void openConnectionsDialog(reloadConnections) }, 'Connections'),
+    h('button', { class: 'btn icon-btn', onclick: () => void openConnectionsDialog(reloadConnections) }, icons.database(), 'Connections'),
     h('button', { class: 'btn', onclick: () => void openRulesDialog(refreshAllColumnStates) }, '🔒 Masking rules'),
     h('span', { class: 'split-btn' },
       h('button', { class: 'btn', onclick: async () => { refreshHistory = await openHistoryDialog((sql) => addEditorTab(sql)); } }, 'History'),

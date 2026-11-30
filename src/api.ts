@@ -157,7 +157,8 @@ export const api = {
   listConnections: () => invoke<ConnectionView[]>('list_connections'),
   saveConnection: (connection: Connection, password: string | null) => invoke<string>('save_connection', { connection, password }),
   deleteConnection: (id: string) => invoke<void>('delete_connection', { id }),
-  testConnection: (id: string) => invoke<string>('test_connection', { id }),
+  /** Test z wartości formularza bez zapisu; pusty `password` - zapisane hasło połączenia. */
+  testConnection: (connection: Connection, password: string | null) => invoke<string>('test_connection', { connection, password }),
   importOptionFile: (path: string) => invoke<string[]>('import_option_file', { path }),
   startQuery: (connectionId: string, sql: string) => invoke<string>('start_query', { connectionId, sql }),
   queryStatus: (queryId: string) => invoke<QueryStatus>('query_status', { queryId }),

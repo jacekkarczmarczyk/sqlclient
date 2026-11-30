@@ -14,15 +14,46 @@ function emptyConnection(): Connection {
   return { id: '', name: '', host: '127.0.0.1', port: 3306, user: '', database: '', readOnly: true, timeoutSeconds: 30, mcpEnabled: true, color: COLORS[0] };
 }
 
+/** Pozycja listy połączeń: zapisana wersja (null - nowe, niezapisane), szkic formularza, wpisane hasło i wynik testu. */
+interface ConnectionEntry {
+  key: string;
+  saved: ConnectionView | null;
+  draft: Connection;
+  password: string;
+  test: { text: string; ok: boolean } | null;
+}
+
+/** Pola połączenia bez `hasPassword` - do porównania szkicu z zapisaną wersją. */
+function connectionFields(connection: Connection): string {
+  const { id, name, host, port, user, database, readOnly, timeoutSeconds, mcpEnabled, color } = connection;
+  return JSON.stringify({ id, name, host, port, user, database, readOnly, timeoutSeconds, mcpEnabled, color });
+}
+
+function plainConnection(connection: Connection): Connection {
+  return JSON.parse(connectionFields(connection)) as Connection;
+}
+
+function isDirty(entry: ConnectionEntry): boolean {
+  return !entry.saved || entry.password !== '' || connectionFields(entry.saved) !== connectionFields(entry.draft);
+}
+
+/** Handle okna połączeń: odświeżenie po zmianie z zewnątrz i zamknięcie z pytaniem o niezapisane zmiany. */
+export interface ConnectionsDialog {
+  refresh: () => Promise<void>;
+  requestClose: () => Promise<void>;
+}
+
 /**
- * Okno połączeń: lista, formularz, test, import z pliku opcji mysql; `onClose` - po zamknięciu (okno z traya).
- * Zwraca odświeżenie po zmianie z zewnątrz (przełącznik MCP w górnym pasku): wybrane połączenie bez niezapisanych
- * zmian bierze zapisaną wersję, z niezapisanymi - tylko `mcpEnabled`.
+ * Okno połączeń: lista z kasowaniem (ikona kosza), formularz, test z wartości formularza, import z pliku opcji mysql.
+ * Niezapisane zmiany każdego połączenia (także hasło) zostają przy przechodzeniu między połączeniami, na liście
+ * z oznaczeniem „unsaved”; Save zapisuje wszystkie zmienione i zamyka okno; Close, Escape, ✕ i klik obok pytają
+ * o niezapisane zmiany. `onClose` - po zamknięciu (okno z traya). `refresh` - po zmianie z zewnątrz (przełącznik MCP
+ * w górnym pasku): szkic bez zmian bierze zapisaną wersję, ze zmianami - tylko nieruszone `mcpEnabled`.
  */
-export async function openConnectionsDialog(onChanged: () => void, onClose?: () => void): Promise<() => Promise<void>> {
-  let connections: ConnectionView[] = await api.listConnections();
-  let current: Connection = connections[0] ? { ...connections[0] } : emptyConnection();
-  let password = '';
+export async function openConnectionsDialog(onChanged: () => void, onClose?: () => void): Promise<ConnectionsDialog> {
+  let entries: ConnectionEntry[] = [];
+  let selectedKey = '';
+  let newCounter = 0;
   const sidebar = h('div', { class: 'sidebar' });
   const form = h('div', { class: 'form' });
   const message = h('div', { class: 'message' });
@@ -32,55 +63,130 @@ export async function openConnectionsDialog(onChanged: () => void, onClose?: () 
     message.className = ok ? 'message ok' : 'message';
   };
 
+  /** Wczytuje zapisane połączenia, zachowując szkice ze zmianami i nowe pozycje (na końcu listy). */
+  const syncSaved = (saved: ConnectionView[]): void => {
+    const previous = new Map(entries.map((entry) => [entry.key, entry]));
+    const next: ConnectionEntry[] = saved.map((connection) => {
+      const entry = previous.get(connection.id);
+      if (!entry) {
+        return { key: connection.id, saved: connection, draft: plainConnection(connection), password: '', test: null };
+      }
+      if (!isDirty(entry)) {
+        entry.draft = plainConnection(connection);
+      } else if (entry.saved && entry.draft.mcpEnabled === entry.saved.mcpEnabled) {
+        entry.draft.mcpEnabled = connection.mcpEnabled;
+      }
+      entry.saved = connection;
+      return entry;
+    });
+    entries = [...next, ...entries.filter((entry) => !entry.saved)];
+    if (!entries.some((entry) => entry.key === selectedKey)) {
+      selectedKey = entries[0]?.key ?? '';
+    }
+  };
+
+  const selected = (): ConnectionEntry | undefined => entries.find((entry) => entry.key === selectedKey);
+
+  const addConnection = (): void => {
+    const entry: ConnectionEntry = { key: `new:${++newCounter}`, saved: null, draft: emptyConnection(), password: '', test: null };
+    entries.push(entry);
+    selectedKey = entry.key;
+    render();
+    form.querySelector('input')?.focus();
+  };
+
+  const deleteEntry = async (entry: ConnectionEntry): Promise<void> => {
+    if (entry.saved) {
+      if (!await askConfirm('Delete connection', `Delete connection "${entry.saved.name}" and its password from Windows Credential Manager?`, 'Delete')) {
+        return;
+      }
+      try {
+        await api.deleteConnection(entry.saved.id);
+      } catch (error) {
+        setMessage(errorText(error));
+        return;
+      }
+      onChanged();
+    }
+    const index = entries.indexOf(entry);
+    entries.splice(index, 1);
+    if (selectedKey === entry.key) {
+      selectedKey = entries[Math.min(index, entries.length - 1)]?.key ?? '';
+    }
+    render();
+  };
+
   const renderSidebar = (): void => {
     clear(sidebar);
-    for (const connection of connections) {
+    for (const entry of entries) {
+      const { draft } = entry;
+      const dirty = isDirty(entry);
+      const details = `${draft.readOnly ? 'read-only · ' : ''}${draft.database || '(no database)'}${entry.saved?.hasPassword || entry.password ? '' : ' · no password'}`;
       sidebar.append(h('div', {
-        class: connection.id === current.id ? 'item active' : 'item',
-        onclick: () => { current = { ...connection }; password = ''; setMessage(''); render(); },
-      }, h('span', { class: 'swatch', style: `background:${connection.color};width:10px;height:10px` }), connection.name,
-      h('small', {}, `${connection.readOnly ? 'read-only · ' : ''}${connection.database || '(no database)'}${connection.hasPassword ? '' : ' · no password'}`)));
+        class: entry.key === selectedKey ? 'item active' : 'item',
+        onclick: () => { selectedKey = entry.key; setMessage(''); render(); },
+      }, h('span', { class: 'swatch', style: `background:${draft.color};width:10px;height:10px` }), draft.name || 'New connection',
+      h('small', {}, dirty ? h('span', { class: 'unsaved', title: 'Changes not saved yet' }, entry.saved ? '● unsaved · ' : '● new, unsaved · ') : null, details),
+      h('button', { class: 'btn link item-delete', title: entry.saved ? 'Delete connection' : 'Discard new connection', onclick: (event: Event) => { event.stopPropagation(); void deleteEntry(entry); } }, icons.trash())));
     }
     sidebar.append(
-      h('div', { class: 'item', style: 'color:var(--accent)', onclick: () => { current = emptyConnection(); password = ''; render(); } }, '+ Add connection'),
+      h('div', { class: 'item', style: 'color:var(--accent)', onclick: addConnection }, '+ Add connection'),
       h('div', { class: 'item', style: 'color:var(--accent)', onclick: importFile }, '⇪ Import from a mysql option file…'),
     );
   };
 
-  const field = (label: string, input: HTMLElement): HTMLElement[] => [h('label', {}, label), input];
-  const text = (key: 'name' | 'host' | 'user' | 'database') =>
-    h('input', { type: 'text', value: current[key], oninput: (event: Event) => { current[key] = (event.target as HTMLInputElement).value; } });
-
   const renderForm = (): void => {
     clear(form);
-    const hasPassword = connections.find((connection) => connection.id === current.id)?.hasPassword ?? false;
+    const entry = selected();
+    if (!entry) {
+      form.append(h('span', { class: 'note' }, 'No connections - add one or import them from a mysql option file.'));
+      return;
+    }
+    const { draft } = entry;
+    // Każda zmiana pola odświeża listę (oznaczenie „unsaved”); formularz bez przerysowania - fokus zostaje.
+    const changed = (): void => renderSidebar();
+    const field = (label: string, input: HTMLElement): HTMLElement[] => [h('label', {}, label), input];
+    const text = (key: 'name' | 'host' | 'user' | 'database') =>
+      h('input', { type: 'text', value: draft[key], oninput: (event: Event) => { draft[key] = (event.target as HTMLInputElement).value; changed(); } });
+    const mcpHint = (): string => draft.readOnly ? ' only SELECT/SHOW/DESCRIBE/EXPLAIN, masked results' : ' queries with masked results';
+    const mcpNote = h('span', {}, mcpHint());
+    const hasPassword = entry.saved?.hasPassword ?? false;
+    const testResult = h('span', { class: entry.test?.ok ? 'test-result ok' : 'test-result' }, entry.test?.text ?? '');
+    const runTest = async (): Promise<void> => {
+      entry.test = { text: 'Connecting…', ok: true };
+      testResult.textContent = entry.test.text;
+      testResult.className = 'test-result ok';
+      try {
+        entry.test = { text: `✔ ${await api.testConnection(plainConnection(draft), entry.password || null)}`, ok: true };
+      } catch (error) {
+        entry.test = { text: errorText(error), ok: false };
+      }
+      // Wynik zostaje przy połączeniu; pole pokazuje go, jeśli to połączenie jest nadal wybrane.
+      if (selected() === entry) {
+        testResult.textContent = entry.test.text;
+        testResult.className = entry.test.ok ? 'test-result ok' : 'test-result';
+      }
+    };
     form.append(
       ...field('Name', text('name')),
       ...field('Host', text('host')),
-      ...field('Port', h('input', { type: 'number', value: current.port, oninput: (event: Event) => { current.port = Number((event.target as HTMLInputElement).value); } })),
+      ...field('Port', h('input', { type: 'number', value: draft.port, oninput: (event: Event) => { draft.port = Number((event.target as HTMLInputElement).value); changed(); } })),
       ...field('User', text('user')),
-      ...field('Password', h('input', { type: 'password', placeholder: hasPassword ? 'unchanged' : '', oninput: (event: Event) => { password = (event.target as HTMLInputElement).value; } })),
+      ...field('Password', h('input', { type: 'password', value: entry.password, placeholder: hasPassword ? 'unchanged' : '', oninput: (event: Event) => { entry.password = (event.target as HTMLInputElement).value; changed(); } })),
       h('span', { class: 'note' }, hasPassword ? '🔐 stored in Windows Credential Manager (not in the JSON file)' : 'The password will be stored in Windows Credential Manager'),
       ...field('Database', text('database')),
-      ...field('Read-only', h('label', {}, h('input', { type: 'checkbox', checked: current.readOnly, onchange: (event: Event) => { current.readOnly = (event.target as HTMLInputElement).checked; } }), ' enforce (READ ONLY + only SELECT/SHOW/DESCRIBE/EXPLAIN)')),
-      ...field('Query time limit', h('span', {}, h('input', { type: 'number', value: current.timeoutSeconds, style: 'width:90px', oninput: (event: Event) => { current.timeoutSeconds = Number((event.target as HTMLInputElement).value); } }), ' s')),
-      ...field('MCP access (AI agents)', h('label', {}, h('input', { type: 'checkbox', checked: current.mcpEnabled, onchange: (event: Event) => { current.mcpEnabled = (event.target as HTMLInputElement).checked; } }), current.readOnly ? ' only SELECT/SHOW/DESCRIBE/EXPLAIN, masked results' : ' queries with masked results')),
-      ...field('Color', h('span', {}, ...COLORS.map((color) => h('span', { class: color === current.color ? 'swatch sel' : 'swatch', style: `background:${color}`, onclick: () => { current.color = color; renderForm(); } })))),
+      ...field('Read-only', h('label', {}, h('input', { type: 'checkbox', checked: draft.readOnly, onchange: (event: Event) => { draft.readOnly = (event.target as HTMLInputElement).checked; mcpNote.textContent = mcpHint(); changed(); } }), ' enforce (READ ONLY + only SELECT/SHOW/DESCRIBE/EXPLAIN)')),
+      ...field('Query time limit', h('span', {}, h('input', { type: 'number', value: draft.timeoutSeconds, style: 'width:90px', oninput: (event: Event) => { draft.timeoutSeconds = Number((event.target as HTMLInputElement).value); changed(); } }), ' s')),
+      ...field('MCP access (AI agents)', h('label', {}, h('input', { type: 'checkbox', checked: draft.mcpEnabled, onchange: (event: Event) => { draft.mcpEnabled = (event.target as HTMLInputElement).checked; changed(); } }), mcpNote)),
+      ...field('Color', h('span', {}, ...COLORS.map((color) => h('span', { class: color === draft.color ? 'swatch sel' : 'swatch', style: `background:${color}`, onclick: () => { draft.color = color; render(); } })))),
+      h('span', {}),
+      h('div', { class: 'row test-row' }, h('button', { class: 'btn', onclick: () => void runTest() }, 'Test connection'), testResult),
     );
   };
 
   const render = (): void => {
     renderSidebar();
     renderForm();
-  };
-
-  const reload = async (selectId?: string): Promise<void> => {
-    connections = await api.listConnections();
-    const selected = connections.find((connection) => connection.id === (selectId ?? current.id));
-    current = selected ? { ...selected } : connections[0] ? { ...connections[0] } : emptyConnection();
-    password = '';
-    render();
-    onChanged();
   };
 
   async function importFile(): Promise<void> {
@@ -90,64 +196,77 @@ export async function openConnectionsDialog(onChanged: () => void, onClose?: () 
     }
     try {
       const names = await api.importOptionFile(path);
-      await reload();
+      syncSaved(await api.listConnections());
+      render();
+      onChanged();
       setMessage(`Imported: ${names.join(', ')}`, true);
     } catch (error) {
       setMessage(errorText(error));
     }
   }
 
-  const save = async (): Promise<string | null> => {
-    try {
-      const id = await api.saveConnection(current, password || null);
-      await reload(id);
-      setMessage('Saved.', true);
-      return id;
-    } catch (error) {
-      setMessage(errorText(error));
-      return null;
+  const confirmClose = async (): Promise<boolean> => {
+    const unsaved = entries.filter(isDirty);
+    if (unsaved.length === 0) {
+      return true;
     }
+    const names = unsaved.map((entry) => `"${entry.draft.name || 'New connection'}"`).join(', ');
+    return askConfirm('Unsaved changes', `Unsaved changes in ${names}. Close without saving?`, 'Close without saving');
+  };
+
+  /** Zapisuje wszystkie zmienione połączenia po kolei; przy błędzie wybiera to połączenie i zostawia okno. */
+  const saveAll = async (): Promise<void> => {
+    let savedAny = false;
+    for (const entry of entries.filter(isDirty)) {
+      try {
+        const id = await api.saveConnection(plainConnection(entry.draft), entry.password || null);
+        if (selectedKey === entry.key) {
+          selectedKey = id;
+        }
+        // Nowe połączenie dostaje id z backendu - klucz jak zapisanych, żeby syncSaved go dopasował.
+        entry.key = id;
+        entry.draft.id = id;
+        entry.password = '';
+        savedAny = true;
+      } catch (error) {
+        if (savedAny) {
+          onChanged();
+        }
+        syncSaved(await api.listConnections());
+        selectedKey = entry.key;
+        render();
+        setMessage(`${entry.draft.name || 'New connection'}: ${errorText(error)}`);
+        return;
+      }
+    }
+    if (savedAny) {
+      onChanged();
+    }
+    close();
   };
 
   const footer = h('div', { class: 'foot' },
     message,
     h('span', { class: 'spacer' }),
-    h('button', { class: 'btn', onclick: async () => {
-      const id = await save();
-      if (id) {
-        setMessage('Connecting…', true);
-        try {
-          setMessage(`✔ ${await api.testConnection(id)}`, true);
-        } catch (error) {
-          setMessage(errorText(error));
-        }
-      }
-    } }, 'Save and test'),
-    h('button', { class: 'btn danger', onclick: async () => {
-      if (current.id && await askConfirm('Delete connection', `Delete connection "${current.name}" and its password from Windows Credential Manager?`, 'Delete')) {
-        await api.deleteConnection(current.id);
-        current = emptyConnection();
-        await reload();
-      }
-    } }, 'Delete'),
-    h('button', { class: 'btn primary', onclick: () => void save() }, 'Save'),
+    h('button', { class: 'btn icon-btn', onclick: () => void requestClose() }, icons.close(), 'Close'),
+    h('button', { class: 'btn primary', onclick: () => void saveAll() }, 'Save'),
   );
-  render();
-  openDialog('Connections', h('div', { class: 'body' }, h('div', { class: 'split' }, sidebar, form)), footer, { wide: true, onClose });
-  return async () => {
-    const before = connections.find((connection) => connection.id === current.id);
-    connections = await api.listConnections();
-    const after = connections.find((connection) => connection.id === current.id);
-    if (before && after) {
-      // `current` pochodzi z kopii ConnectionView (może mieć hasPassword) - porównanie bez niego.
-      const fields = (connection: Connection): string => {
-        const { hasPassword: _hasPassword, ...rest } = connection as ConnectionView;
-        return JSON.stringify(rest);
-      };
-      current = fields(before) !== fields(current) ? { ...current, mcpEnabled: after.mcpEnabled } : { ...after };
+  const requestClose = async (): Promise<void> => {
+    if (await confirmClose()) {
+      close();
     }
-    renderSidebar();
-    renderForm();
+  };
+
+  syncSaved(await api.listConnections());
+  render();
+  const close = openDialog('Connections', h('div', { class: 'body' }, h('div', { class: 'split' }, sidebar, form)), footer, { wide: true, onClose, confirmClose });
+  return {
+    refresh: async () => {
+      syncSaved(await api.listConnections());
+      renderSidebar();
+      renderForm();
+    },
+    requestClose,
   };
 }
 

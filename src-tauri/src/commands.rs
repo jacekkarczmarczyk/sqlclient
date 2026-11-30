@@ -60,8 +60,9 @@ pub async fn delete_connection(engine: EngineState<'_>, id: String) -> Result<()
 }
 
 #[tauri::command]
-pub async fn test_connection(engine: EngineState<'_>, id: String) -> Result<String, String> {
-    engine.test_connection(&id).await
+/// Test z wartości formularza bez zapisu; puste hasło - zapisane hasło połączenia.
+pub async fn test_connection(engine: EngineState<'_>, connection: Connection, password: Option<String>) -> Result<String, String> {
+    engine.test_connection(&connection, password).await
 }
 
 /// Import połączeń z pliku opcji klienta mysql. Plik czyta program - treść nie wraca do interfejsu.
