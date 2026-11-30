@@ -234,25 +234,34 @@ async function renameEditorTab(index: number): Promise<void> {
 }
 
 /**
- * Menu zakładki (edytora albo wyniku): zmiana nazwy i zamykanie; `closeDisabled` blokuje wszystkie pozycje Close,
- * `closeShortcut` - skrót pokazany przy Close.
+ * Menu zakładki (edytora albo wyniku): zmiana nazwy i zamykanie; `canClose` mówi, które zakładki wolno zamknąć
+ * (pozycja Close bez żadnej takiej zakładki jest wyszarzona), `closeShortcut` - skrót pokazany przy Close.
  */
-function openTabsMenu(event: MouseEvent, index: number, count: number, rename: () => void, close: (indexes: number[]) => void, closeDisabled = false, closeShortcut?: string): void {
+function openTabsMenu(event: MouseEvent, index: number, count: number, rename: () => void, close: (indexes: number[]) => void, canClose: (position: number) => boolean = () => true, closeShortcut?: string): void {
   const all = Array.from({ length: count }, (_, position) => position);
+  const closeItem = (label: string, positions: number[], shortcut?: string): ContextMenuItem => {
+    const closable = positions.filter(canClose);
+    return { label, action: () => close(closable), disabled: closable.length === 0, shortcut };
+  };
   openContextMenu(event, [
     { label: 'Rename…', action: rename },
     null,
-    { label: 'Close', action: () => close([index]), disabled: closeDisabled, shortcut: closeShortcut },
-    { label: 'Close Others', action: () => close(all.filter((position) => position !== index)), disabled: closeDisabled || count === 1 },
-    { label: 'Close Tabs to the Left', action: () => close(all.filter((position) => position < index)), disabled: closeDisabled || index === 0 },
-    { label: 'Close Tabs to the Right', action: () => close(all.filter((position) => position > index)), disabled: closeDisabled || index === count - 1 },
+    closeItem('Close', [index], closeShortcut),
+    closeItem('Close Others', all.filter((position) => position !== index)),
+    closeItem('Close Tabs to the Left', all.filter((position) => position < index)),
+    closeItem('Close Tabs to the Right', all.filter((position) => position > index)),
     null,
-    { label: 'Close All', action: () => close(all), disabled: closeDisabled },
+    closeItem('Close All', all),
   ]);
 }
 
 function openTabMenu(event: MouseEvent, index: number): void {
-  openTabsMenu(event, index, tabs.length, () => void renameEditorTab(index), closeEditorTabs, false, index === activeTab ? 'Ctrl+W' : undefined);
+  openTabsMenu(event, index, tabs.length, () => void renameEditorTab(index), closeEditorTabs, undefined, index === activeTab ? 'Ctrl+W' : undefined);
+}
+
+/** Wynik z wykonywanej serii zapytań (czeka albo trwa) - jego zakładki nie można zamknąć. */
+function isBusy(result: ResultTab): boolean {
+  return result.state === 'waiting' || result.state === 'running';
 }
 
 /** Środkowy klik: `mousedown` bez domyślnego przewijania, zamknięcie na `auxclick`. */
@@ -263,8 +272,15 @@ function middleClickClose(close: () => void): Record<string, (event: MouseEvent)
   };
 }
 
-/** Zamyka zakładki wyników bieżącej zakładki edytora i zwalnia ich wyniki; aktywna zostaje, jeśli nie jest zamykana. */
+/**
+ * Zamyka zakładki wyników bieżącej zakładki edytora i zwalnia ich wyniki; aktywna zostaje, jeśli nie jest zamykana.
+ * Wyniki z wykonywanej serii są pomijane.
+ */
 function closeResultTabs(indexes: number[], tab: EditorTab = currentTab()): void {
+  indexes = indexes.filter((index) => tab.results[index] && !isBusy(tab.results[index]));
+  if (indexes.length === 0) {
+    return;
+  }
   const closing = new Set(indexes);
   const active = tab.results[tab.activeResult];
   tab.results = tab.results.filter((result, index) => {
@@ -282,19 +298,20 @@ function closeResultTabs(indexes: number[], tab: EditorTab = currentTab()): void
 }
 
 /**
- * ✕ na zakładce wyniku: poza wykonywaniem zamyka ją; w trakcie - tylko na wykonywanym wyniku: anuluje zapytanie
- * (KILL QUERY), a zakładka zostaje z informacją o przerwaniu.
+ * ✕ na zakładce wyniku: zamyka ją, także gdy w tej zakładce edytora wykonują się inne zapytania; na wykonywanym
+ * wyniku anuluje zapytanie (KILL QUERY), a zakładka zostaje z informacją o przerwaniu; czekający w serii nie mają ✕.
  */
 function resultCloseButton(tab: EditorTab, result: ResultTab, index: number): HTMLElement | null {
-  if (tab.running && result.state !== 'running') {
+  if (result.state === 'waiting') {
     return null;
   }
+  const running = result.state === 'running';
   return h('span', {
     class: 'close',
-    title: tab.running ? 'Cancel the query (KILL QUERY)' : 'Close',
+    title: running ? 'Cancel the query (KILL QUERY)' : 'Close',
     onclick: (event: Event) => {
       event.stopPropagation();
-      if (tab.running) {
+      if (running) {
         void result.cancel();
       } else {
         closeResultTabs([index], tab);
@@ -686,8 +703,8 @@ function renderResultTabs(): void {
       title: `${result.sql}\n\nDouble-click to rename · middle-click to close · right-click for more`,
       onclick: () => { tab.activeResult = index; renderResults(); },
       ondblclick: () => void renameResultTab(index),
-      oncontextmenu: (event: MouseEvent) => openTabsMenu(event, index, tab.results.length, () => void renameResultTab(index), closeResultTabs, tab.running),
-      ...middleClickClose(() => { if (!tab.running) closeResultTabs([index]); }),
+      oncontextmenu: (event: MouseEvent) => openTabsMenu(event, index, tab.results.length, () => void renameResultTab(index), closeResultTabs, (position) => !isBusy(tab.results[position])),
+      ...middleClickClose(() => closeResultTabs([index])),
     }, result.tabIcon(), result.table !== null ? h('span', { class: 'tab-table-icon' }, icons.table()) : null, result.label, resultCloseButton(tab, result, index)));
   });
 }
@@ -771,7 +788,8 @@ async function runStatements(explain: PlanMode | null, newTabs = false): Promise
   tab.editor.showErrorMarks([]);
   renderAll();
   for (const [index, result] of added.entries()) {
-    tab.activeResult = first + index;
+    // Po obiekcie, nie po pozycji: w trakcie można zamykać inne zakładki wyników, co przesuwa pozycje.
+    tab.activeResult = tab.results.indexOf(result);
     renderResults();
     const statement = statements[index];
     tab.editor.showRunning(statement.from);
