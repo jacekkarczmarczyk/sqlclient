@@ -327,6 +327,14 @@ pub fn take_open_files(pending: State<'_, crate::PendingFiles>) -> Vec<crate::fi
     std::mem::take(&mut *pending.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
+/// Ctrl+O: systemowe okno „Otwórz” nad głównym oknem, `folder` - folder startowy; wybrane pliki .sql (anulowane -
+/// pusta lista). Okno czeka na wybór - poza wątkiem okna.
+#[tauri::command]
+pub async fn open_file_dialog(window: tauri::WebviewWindow, folder: Option<String>) -> Result<Vec<crate::files::OpenedFile>, String> {
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    blocking(move || crate::files::pick(owner, folder)).await?
+}
+
 /// Systemowy dźwięk błędu Windows (np. Ctrl+S w zakładce z plikiem tylko do odczytu).
 #[tauri::command]
 pub fn error_beep() {

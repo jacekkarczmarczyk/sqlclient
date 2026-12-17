@@ -27,6 +27,8 @@ interface EditorTab {
 const STORAGE_KEY = 'sql-client.tabs';
 const PAGE_SIZE_KEY = 'sql-client.pageSize';
 const SCHEMA_PANEL_KEY = 'sql-client.schemaPanel';
+/** Folder ostatnio otwartego pliku .sql - folder startowy okna „Otwórz” (Ctrl+O). */
+const OPEN_FOLDER_KEY = 'sql-client.openFolder';
 
 let connections: ConnectionView[] = [];
 const tabs: EditorTab[] = [];
@@ -594,7 +596,9 @@ function renderEditorTabs(): void {
       isModified(tab) ? `${tab.title} *` : tab.title,
       h('span', { class: 'close', title: 'Close (Ctrl+W)', onclick: (event: Event) => { event.stopPropagation(); closeEditorTab(index); } }, '✕')));
   });
-  editorTabsBar.append(h('span', { class: 'tab', title: 'New tab (Ctrl+Shift+T)', onclick: () => addEditorTab() }, '+'));
+  editorTabsBar.append(
+    h('span', { class: 'tab', title: 'New tab (Ctrl+Shift+T)', onclick: () => addEditorTab() }, '+'),
+    h('span', { class: 'tab', title: 'Open .sql file (Ctrl+O)', onclick: () => void openFileDialog() }, icons.folder()));
 }
 
 async function copyResult(format: CopyFormat, scope: 'selected' | 'page', masked: boolean): Promise<void> {
@@ -950,6 +954,16 @@ function openFiles(files: OpenedFile[]): void {
       continue;
     }
     addEditorTab(file.text, file.connectionId && connectionById(file.connectionId) ? file.connectionId : undefined, file.name, { path: file.path, text: file.text });
+    writeStorage(OPEN_FOLDER_KEY, file.path.slice(0, Math.max(file.path.lastIndexOf('\\'), file.path.lastIndexOf('/'))));
+  }
+}
+
+/** Ctrl+O: systemowe okno „Otwórz” w folderze ostatnio otwartego pliku; wybrane pliki - jak dwuklik. */
+async function openFileDialog(): Promise<void> {
+  try {
+    openFiles(await api.openFileDialog(readStorage(OPEN_FOLDER_KEY) || null));
+  } catch (error) {
+    toast(errorText(error));
   }
 }
 
@@ -1001,11 +1015,15 @@ async function startApp(): Promise<void> {
       event.preventDefault();
       formatCurrent();
     }
-    // Zakładki SQL: Ctrl+Shift+T - nowa, Ctrl+W - zamknięcie aktywnej (także przy fokusie w edytorze; nie w oknie dialogowym).
+    // Zakładki SQL: Ctrl+Shift+T - nowa, Ctrl+O - otwarcie pliku .sql, Ctrl+W - zamknięcie aktywnej (także przy fokusie
+    // w edytorze; nie w oknie dialogowym).
     if (event.ctrlKey && !event.altKey && !event.metaKey && !document.querySelector('.overlay')) {
       if (event.shiftKey && event.code === 'KeyT') {
         event.preventDefault();
         addEditorTab();
+      } else if (!event.shiftKey && event.code === 'KeyO') {
+        event.preventDefault();
+        void openFileDialog();
       } else if (!event.shiftKey && event.code === 'KeyW') {
         event.preventDefault();
         closeEditorTab(activeTab);

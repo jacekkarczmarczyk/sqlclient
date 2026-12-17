@@ -116,7 +116,7 @@ export interface InstallChoices {
   associate: boolean;
 }
 
-/** Plik .sql przekazany programowi (dwuklik, „Otwórz za pomocą”); `text` null - nie dało się go wczytać (`error`). */
+/** Plik .sql przekazany programowi (dwuklik, „Otwórz za pomocą”, Ctrl+O);`text` null - nie dało się go wczytać (`error`). */
 export interface OpenedFile {
   path: string;
   name: string;
@@ -210,6 +210,8 @@ export const api = {
   installApp: (choices: InstallChoices) => invoke<void>('install_app', { choices }),
   /** Pliki .sql z argumentów startu (oddawane raz); przy działającym programie przychodzą zdarzeniem `open-files`. */
   takeOpenFiles: () => invoke<OpenedFile[]>('take_open_files'),
+  /** Ctrl+O: systemowe okno „Otwórz” (kilka plików naraz), `folder` - folder startowy; anulowane - pusta lista. */
+  openFileDialog: (folder: string | null) => invoke<OpenedFile[]>('open_file_dialog', { folder }),
   /** Systemowy dźwięk błędu Windows. */
   errorBeep: () => invoke<void>('error_beep'),
   mcpInfo: () => invoke<McpInfo>('mcp_info'),

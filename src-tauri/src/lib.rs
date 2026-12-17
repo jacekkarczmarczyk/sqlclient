@@ -148,6 +148,7 @@ pub fn run() {
             commands::installer_skip,
             commands::install_app,
             commands::take_open_files,
+            commands::open_file_dialog,
             commands::error_beep,
             commands::mcp_info,
             commands::update_check,

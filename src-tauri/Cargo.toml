@@ -28,7 +28,8 @@ regex = "1"
 uuid = { version = "1", features = ["v4"] }
 futures-util = "0.3"
 # Aktualizacje (update.rs) i instalator (install.rs): WinHTTP z systemowym proxy, czekanie na zamknięcie starej wersji,
-# rejestr (wpis odinstalowania), foldery menu Start i pulpitu, komunikaty. Ta sama wersja, której używa już Tauri.
+# rejestr (wpis odinstalowania), foldery menu Start i pulpitu, komunikaty, okno „Otwórz” (files.rs). Ta sama wersja,
+# której używa już Tauri.
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Networking_WinHttp",
@@ -37,6 +38,7 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

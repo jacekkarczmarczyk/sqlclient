@@ -1,6 +1,6 @@
 //! Pliki `.sql` przekazane programowi (dwuklik po skojarzeniu, „Otwórz za pomocą”): przy starcie z argumentów
 //! wiersza poleceń, a przy działającym programie - z argumentów drugiego uruchomienia (jedna instancja, lib.rs).
-//! Strona otwiera każdy w nowej zakładce, tylko do odczytu.
+//! Do tego systemowe okno „Otwórz” (Ctrl+O, `pick`). Strona otwiera każdy w nowej zakładce, tylko do odczytu.
 
 use serde::Serialize;
 use std::path::Path;
@@ -23,6 +23,54 @@ pub struct OpenedFile {
 /// Pliki z argumentów (bez przełączników `--…`); ścieżki względne liczone od `cwd`.
 pub fn from_arguments(arguments: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<OpenedFile> {
     arguments.into_iter().filter(|argument| !argument.starts_with("--")).map(|argument| read(&cwd.join(argument))).collect()
+}
+
+/// Systemowe okno „Otwórz” (Ctrl+O): pliki `.sql`, kilka naraz, modalne dla okna `owner` (HWND); `folder` - folder
+/// startowy, bez niego wybiera Windows. Anulowane - pusta lista.
+pub fn pick(owner: isize, folder: Option<String>) -> Result<Vec<OpenedFile>, String> {
+    use windows::core::{w, HRESULT, HSTRING};
+    use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+        COINIT_DISABLE_OLE1DDE,
+    };
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST,
+        SIGDN_FILESYSPATH,
+    };
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok().map_err(|error| error.to_string())?;
+        let paths = (|| -> windows::core::Result<Vec<String>> {
+            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            dialog.SetFileTypes(&[
+                COMDLG_FILTERSPEC { pszName: w!("SQL files (*.sql)"), pszSpec: w!("*.sql") },
+                COMDLG_FILTERSPEC { pszName: w!("All files (*.*)"), pszSpec: w!("*.*") },
+            ])?;
+            dialog.SetOptions(dialog.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST)?;
+            // Folderu, którego już nie ma, nie da się ustawić - wtedy wybiera Windows.
+            if let Some(folder) = folder {
+                if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(folder), None) {
+                    dialog.SetFolder(&item)?;
+                }
+            }
+            match dialog.Show(Some(HWND(owner as _))) {
+                Err(error) if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) => return Ok(Vec::new()),
+                result => result?,
+            }
+            let items = dialog.GetResults()?;
+            let mut paths = Vec::new();
+            for index in 0..items.GetCount()? {
+                let name = items.GetItemAt(index)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                let path = name.to_string();
+                CoTaskMemFree(Some(name.0 as _));
+                paths.push(path?);
+            }
+            Ok(paths)
+        })();
+        CoUninitialize();
+        Ok(paths.map_err(|error| error.to_string())?.iter().map(|path| read(Path::new(path))).collect())
+    }
 }
 
 fn read(path: &Path) -> OpenedFile {
